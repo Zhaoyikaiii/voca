@@ -1,0 +1,13 @@
+{
+  "name": "Voca",
+  "id": "com.voca.desktop",
+  "version": "1.0.0",
+  "build": 1,
+  "icon": "assets/icon.png",
+  "singleInstance": true,
+  "dependencies": {
+    "voca-native": {
+      "path": "ext/voca-native"
+    }
+  }
+}

@@ -1,0 +1,1214 @@
+import { batch, Clipboard, network, Notifications, signal } from "nsh";
+import {
+  VocabEngine,
+  VocabUtils,
+  type AudioCacheStatus,
+  type ClipboardCaptureResult,
+  type DeckInfo,
+  type ExportPayload,
+  type ImportOutcome,
+  type KeyEventInput,
+  type SessionState,
+  type StatsDashboard,
+  type WordCard,
+  type WordEditInput,
+  type WordSearchHit,
+} from "voca-native";
+import {
+  applyThemePreference,
+  createDefaultSettings,
+  DB_PATH_STORAGE_KEY,
+  isWithinQuietHours,
+  loadSettings,
+  saveSettings,
+} from "./settings";
+import { SoundEngine } from "./sound";
+import {
+  getModeMeta,
+  type Accent,
+  type AppView,
+  type LastReviewSnapshot,
+  type NewWordStep,
+  type PracticeMode,
+  type ToastNotice,
+  type VocaSettings,
+} from "./types";
+import { Storage } from "nsh";
+
+export interface QueueEntry {
+  card: WordCard;
+  step: NewWordStep;
+}
+
+export interface CompletionPulse {
+  seq: number;
+  combo: number;
+  isMilestone: boolean;
+  perfect: boolean;
+  label: string;
+  goalReached: boolean;
+}
+
+export interface PopPulse {
+  index: number;
+  seq: number;
+}
+
+const MILESTONE_COMBOS = new Set([5, 10, 25, 50, 100]);
+const CJK_OR_FULLWIDTH_RE = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+
+const EMPTY_SESSION: SessionState = {
+  activeDeckId: "programming",
+  activeMode: "dictation",
+  currentWordId: null,
+  dailyGoal: 20,
+  todayCompleted: 0,
+  combo: 0,
+  bestCombo: 0,
+  streakDays: 0,
+  avgWpm7d: 0,
+  dueCount: 0,
+  totalDueCount: 0,
+  totalReviews: 0,
+  dbPath: ":memory:",
+};
+
+const EMPTY_STATS: StatsDashboard = {
+  streakDays: 0,
+  totalReviews: 0,
+  todayCompleted: 0,
+  dailyGoal: 20,
+  bestCombo: 0,
+  avgWpm: 0,
+  avgAccuracy: 100,
+  heatmap: [],
+  wpmTrend: [],
+  deckProgress: [],
+  keyStats: [],
+  weakBigrams: [],
+};
+
+const EMPTY_CACHE: AudioCacheStatus = {
+  cacheDir: "",
+  fileCount: 0,
+  totalBytes: 0,
+};
+
+export function createVocaStore() {
+  let engine: VocabEngine | null = null;
+  const soundEngine = new SoundEngine();
+
+  const ready = signal(false);
+  const bootError = signal<string | null>(null);
+  const activeView = signal<AppView>("practice");
+  const paletteOpen = signal(false);
+  const editingWord = signal(false);
+  const statsPopoutOpen = signal(false);
+
+  const settings = signal<VocaSettings>(createDefaultSettings());
+  const session = signal<SessionState>(EMPTY_SESSION);
+  const decks = signal<DeckInfo[]>([]);
+  const stats = signal<StatsDashboard>(EMPTY_STATS);
+  const audioCache = signal<AudioCacheStatus>(EMPTY_CACHE);
+
+  const queue = signal<QueueEntry[]>([]);
+  const activeDeckId = signal("programming");
+  const activeMode = signal<PracticeMode>("dictation");
+
+  const typed = signal("");
+  const inputValue = signal("", { equals: false });
+  const mistakeSlots = signal<Record<number, string>>({});
+  const mistakeCount = signal(0);
+  const hintUsed = signal(false);
+  const hintRevealedCount = signal(0);
+  const errorFlashIndex = signal<number | null>(null);
+  const lastWrongChar = signal<string | null>(null);
+  const errorPulse = signal(0);
+  const popPulse = signal<PopPulse>({ index: -1, seq: 0 });
+  const completionPulse = signal<CompletionPulse>({
+    seq: 0,
+    combo: 0,
+    isMilestone: false,
+    perfect: false,
+    label: "",
+    goalReached: false,
+  });
+  const cardTransitionSeq = signal(0);
+
+  const composing = signal(false);
+  const composingText = signal("");
+  const imeWarning = signal(false);
+
+  const lastReview = signal<LastReviewSnapshot | null>(null);
+  const clipboardCandidate = signal<string | null>(null);
+  const shortcutError = signal<string | null>(null);
+  const toast = signal<ToastNotice | null>(null);
+
+  let keyEventsBuffer: KeyEventInput[] = [];
+  let wordStartedAt = 0;
+  let lastKeyAt = 0;
+  let lastRawInput = "";
+  let inputSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let toastSeq = 0;
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let imeWarningTimer: ReturnType<typeof setTimeout> | null = null;
+  let errorFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastReviewTimer: ReturnType<typeof setTimeout> | null = null;
+  let focusCallback: (() => void) | null = null;
+
+  const currentEntry = (): QueueEntry | null => {
+    const items = queue();
+    return items.length > 0 ? items[0] : null;
+  };
+
+  const currentCard = (): WordCard | null => currentEntry()?.card ?? null;
+
+  const effectiveStep = (): NewWordStep => currentEntry()?.step ?? "none";
+
+  const activeDeckName = (): string => {
+    const found = decks().find((item) => item.id === activeDeckId());
+    return found ? found.name : activeDeckId();
+  };
+
+  function showToast(message: string, tone: ToastNotice["tone"] = "info", durationMs = 2600): void {
+    toastSeq += 1;
+    toast.set({ id: toastSeq, message, tone });
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+    }
+    toastTimer = setTimeout(() => {
+      toast.set(null);
+    }, durationMs);
+  }
+
+  function triggerImeWarning(): void {
+    imeWarning.set(true);
+    if (imeWarningTimer) {
+      clearTimeout(imeWarningTimer);
+    }
+    imeWarningTimer = setTimeout(() => {
+      if (!composing()) {
+        imeWarning.set(false);
+      }
+    }, 3200);
+  }
+
+  function scheduleInputReset(rawJustSeen: string): void {
+    lastRawInput = rawJustSeen;
+    inputValue.set(rawJustSeen);
+    if (inputSyncTimer) {
+      clearTimeout(inputSyncTimer);
+    }
+    inputSyncTimer = setTimeout(() => {
+      inputSyncTimer = null;
+      const desired = typed();
+      lastRawInput = desired;
+      inputValue.set(desired);
+    }, 0);
+  }
+
+  function resetWordInputState(): void {
+    if (inputSyncTimer) {
+      clearTimeout(inputSyncTimer);
+      inputSyncTimer = null;
+    }
+    lastRawInput = "";
+    batch(() => {
+      typed.set("");
+      inputValue.set("");
+      mistakeSlots.set({});
+      mistakeCount.set(0);
+      hintUsed.set(false);
+      hintRevealedCount.set(0);
+      errorFlashIndex.set(null);
+      lastWrongChar.set(null);
+      composing.set(false);
+      composingText.set("");
+    });
+    keyEventsBuffer = [];
+    wordStartedAt = 0;
+    lastKeyAt = 0;
+  }
+
+  function buildEntries(cards: WordCard[], mode: PracticeMode): QueueEntry[] {
+    const useCycle = settings().newWordMicroCycle && mode === "dictation";
+    return cards.map((card) => ({
+      card,
+      step: useCycle && card.fsrsState === "new" ? "copy" : "none",
+    }));
+  }
+
+  function persistCursor(deckId: string, mode: PracticeMode, wordId: string | null, comboVal: number): void {
+    if (!engine) {
+      return;
+    }
+    try {
+      engine.saveSessionCursor(deckId, mode, wordId, comboVal);
+    } catch {
+      // Ignore transient cursor write errors.
+    }
+  }
+
+  function refreshMeta(): void {
+    if (!engine) {
+      return;
+    }
+    try {
+      const nextSession = engine.getSessionState();
+      const nextDecks = engine.listDecks();
+      const nextCache = engine.audioCacheStatus();
+      batch(() => {
+        session.set(nextSession);
+        decks.set(nextDecks);
+        audioCache.set(nextCache);
+      });
+    } catch {
+      // Keep last known snapshot.
+    }
+  }
+
+  function refreshStats(): void {
+    if (!engine) {
+      return;
+    }
+    try {
+      stats.set(engine.getStatsDashboard());
+    } catch {
+      // Ignore stats error.
+    }
+  }
+
+  function loadQueueFor(deckId: string, mode: PracticeMode, announceAudio = false): void {
+    if (!engine) {
+      return;
+    }
+    const rawCards = engine.getPracticeQueue(deckId, mode, 60);
+    const entries = buildEntries(rawCards, mode);
+    batch(() => {
+      activeDeckId.set(deckId);
+      activeMode.set(mode);
+      queue.set(entries);
+    });
+    resetWordInputState();
+    cardTransitionSeq.update((seq) => seq + 1);
+    const headId = entries.length > 0 ? entries[0].card.id : null;
+    persistCursor(deckId, mode, headId, session().combo);
+    refreshMeta();
+
+    if (entries.length > 0 && (announceAudio || mode === "listening" || settings().autoPlayOnCard)) {
+      void speakCurrentWord();
+      if (network().online) {
+        soundEngine.prefetchQueue(
+          engine,
+          entries.slice(1, 6).map((item) => item.card),
+          settings().accent,
+          settings().audioCacheMaxMb,
+        );
+      }
+    }
+  }
+
+  async function bootstrap(): Promise<void> {
+    try {
+      const [loadedSettings, dbPath] = await Promise.all([
+        loadSettings(),
+        Storage.getItem(DB_PATH_STORAGE_KEY),
+      ]);
+      settings.set(loadedSettings);
+      applyThemePreference(loadedSettings.theme);
+
+      engine = new VocabEngine(dbPath ?? null);
+      const restoredSession = engine.getSessionState();
+      const restoredDecks = engine.listDecks();
+      const restoredStats = engine.getStatsDashboard();
+      const restoredCache = engine.audioCacheStatus();
+
+      const restoredMode = normalizeMode(restoredSession.activeMode);
+      const restoredDeck = restoredDecks.some((deck) => deck.id === restoredSession.activeDeckId)
+        ? restoredSession.activeDeckId
+        : restoredDecks[0]?.id ?? "programming";
+
+      const initialCards = engine.getPracticeQueue(restoredDeck, restoredMode, 60);
+      const initialEntries = buildEntries(initialCards, restoredMode);
+
+      batch(() => {
+        session.set(restoredSession);
+        decks.set(restoredDecks);
+        stats.set(restoredStats);
+        audioCache.set(restoredCache);
+        activeDeckId.set(restoredDeck);
+        activeMode.set(restoredMode);
+        queue.set(initialEntries);
+        ready.set(true);
+      });
+
+      if (initialEntries.length > 0) {
+        persistCursor(restoredDeck, restoredMode, initialEntries[0].card.id, restoredSession.combo);
+      }
+
+      await soundEngine.preload();
+      if (initialEntries.length > 0 && (restoredMode === "listening" || loadedSettings.autoPlayOnCard)) {
+        void speakCurrentWord();
+      }
+    } catch (err) {
+      bootError.set(err instanceof Error ? err.message : String(err));
+      ready.set(true);
+    }
+  }
+
+  function updateSettings(patch: Partial<VocaSettings>): void {
+    const prev = settings();
+    const next: VocaSettings = { ...prev, ...patch };
+    settings.set(next);
+    if (patch.theme !== undefined) {
+      applyThemePreference(next.theme);
+    }
+    if (patch.newWordMicroCycle !== undefined && engine) {
+      const current = queue();
+      if (current.length > 0 && activeMode() === "dictation") {
+        const updated = current.map((entry) => ({
+          card: entry.card,
+          step:
+            next.newWordMicroCycle && entry.card.fsrsState === "new"
+              ? ("copy" as NewWordStep)
+              : ("none" as NewWordStep),
+        }));
+        queue.set(updated);
+      }
+    }
+    void saveSettings(next);
+  }
+
+  function setDailyGoal(goal: number): void {
+    if (!engine) {
+      return;
+    }
+    const clamped = Math.max(5, Math.min(200, Math.round(goal)));
+    engine.setDailyGoal(clamped);
+    refreshMeta();
+    refreshStats();
+    showToast(`每日目标已设为 ${clamped} 词`, "success");
+  }
+
+  function switchDeck(deckId: string): void {
+    if (!engine) {
+      return;
+    }
+    const mode = activeMode() === "weakness" ? "dictation" : activeMode();
+    persistCursor(deckId, mode, null, session().combo);
+    loadQueueFor(deckId, mode);
+    activeView.set("practice");
+    const deckName = decks().find((deck) => deck.id === deckId)?.name ?? deckId;
+    showToast(`已切换词书：${deckName}`, "info");
+    requestTypingFocus();
+  }
+
+  function switchMode(mode: PracticeMode): void {
+    if (!engine) {
+      return;
+    }
+    loadQueueFor(activeDeckId(), mode, mode === "listening");
+    activeView.set("practice");
+    showToast(`已切换模式：${getModeMeta(mode).label}`, "info");
+    requestTypingFocus();
+  }
+
+  function startWeaknessDrill(): void {
+    if (!engine) {
+      return;
+    }
+    const cards = engine.generateWeaknessDrill(20);
+    if (cards.length === 0) {
+      showToast("暂无可用于弱点特训的词条", "warning");
+      return;
+    }
+    const entries: QueueEntry[] = cards.map((card) => ({ card, step: "none" }));
+    batch(() => {
+      activeMode.set("weakness");
+      queue.set(entries);
+      activeView.set("practice");
+    });
+    resetWordInputState();
+    cardTransitionSeq.update((seq) => seq + 1);
+    persistCursor(activeDeckId(), "weakness", entries[0].card.id, session().combo);
+    showToast(`已生成 ${cards.length} 词弱点特训队列`, "success");
+    requestTypingFocus();
+  }
+
+  function jumpToWord(wordId: string): void {
+    if (!engine) {
+      return;
+    }
+    const target = engine.getWord(wordId);
+    if (!target) {
+      return;
+    }
+    const remaining = queue().filter((entry) => entry.card.id !== target.id);
+    const nextEntries: QueueEntry[] = [{ card: target, step: "none" }, ...remaining];
+    batch(() => {
+      activeDeckId.set(target.deckId);
+      if (activeMode() === "weakness" || activeMode() === "mistake") {
+        activeMode.set("dictation");
+      }
+      queue.set(nextEntries);
+      activeView.set("practice");
+      paletteOpen.set(false);
+    });
+    resetWordInputState();
+    cardTransitionSeq.update((seq) => seq + 1);
+    persistCursor(target.deckId, activeMode(), target.id, session().combo);
+    refreshMeta();
+    showToast(`已定位至：${target.spelling}`, "info");
+    requestTypingFocus();
+  }
+
+  function handleCompositionChange(isComposing: boolean, text: string): void {
+    composing.set(isComposing);
+    composingText.set(text);
+    if (isComposing) {
+      triggerImeWarning();
+    } else {
+      lastRawInput = typed();
+      inputValue.set(typed());
+    }
+  }
+
+  function handleKeyPress(key: string): void {
+    if (activeView() !== "practice" || paletteOpen() || editingWord()) {
+      return;
+    }
+    if (key === "Backspace") {
+      const current = typed();
+      if (current.length > 0) {
+        soundEngine.playBackspace(settings());
+      }
+    }
+  }
+
+  function handleInputChange(nextRaw: string): void {
+    if (activeView() !== "practice" || paletteOpen() || editingWord()) {
+      return;
+    }
+    if (composing()) {
+      triggerImeWarning();
+      return;
+    }
+    const entry = currentEntry();
+    if (!entry) {
+      inputValue.set("");
+      return;
+    }
+
+    let currentTyped = typed();
+
+    if (currentTyped.length === 0 && nextRaw.length === 1 && /^[1-4]$/.test(nextRaw) && lastReview()) {
+      overrideLastReview(Number(nextRaw));
+      scheduleInputReset(nextRaw);
+      return;
+    }
+
+    if (nextRaw.length < lastRawInput.length) {
+      const truncated = nextRaw.slice(0, Math.min(nextRaw.length, currentTyped.length));
+      const prevMistakes = mistakeSlots();
+      const cleanedMistakes: Record<number, string> = {};
+      for (const [idxStr, val] of Object.entries(prevMistakes)) {
+        const idx = Number(idxStr);
+        if (idx < truncated.length) {
+          cleanedMistakes[idx] = val;
+        }
+      }
+      lastRawInput = truncated;
+      batch(() => {
+        typed.set(truncated);
+        inputValue.set(truncated);
+        mistakeSlots.set(cleanedMistakes);
+        errorFlashIndex.set(null);
+      });
+      return;
+    }
+
+    const added = nextRaw.startsWith(lastRawInput)
+      ? nextRaw.slice(lastRawInput.length)
+      : nextRaw.startsWith(currentTyped)
+      ? nextRaw.slice(currentTyped.length)
+      : nextRaw.slice(Math.min(nextRaw.length, currentTyped.length));
+
+    if (!added) {
+      if (nextRaw !== currentTyped) {
+        scheduleInputReset(nextRaw);
+      }
+      return;
+    }
+
+    if (CJK_OR_FULLWIDTH_RE.test(added)) {
+      triggerImeWarning();
+      soundEngine.playError(settings());
+      scheduleInputReset(nextRaw);
+      return;
+    }
+
+    const target = entry.card.spelling;
+    const currentSettings = settings();
+    let currentMistakes = { ...mistakeSlots() };
+    let completed = false;
+
+    for (const ch of added) {
+      if (ch === "\n" || ch === "\r") {
+        continue;
+      }
+      const pos = currentTyped.length;
+      if (pos >= target.length) {
+        break;
+      }
+      const now = Date.now();
+      if (wordStartedAt === 0) {
+        wordStartedAt = now;
+      }
+      const latencyMs = lastKeyAt === 0 ? 0 : Math.min(5000, Math.max(1, now - lastKeyAt));
+      lastKeyAt = now;
+
+      const expectedChar = target[pos];
+      const isMatch = ch.toLowerCase() === expectedChar.toLowerCase();
+
+      keyEventsBuffer.push({
+        expectedChar: expectedChar.toLowerCase(),
+        actualChar: ch.toLowerCase(),
+        latencyMs,
+        isCorrect: isMatch,
+      });
+
+      if (isMatch) {
+        currentTyped += expectedChar;
+        delete currentMistakes[pos];
+        soundEngine.playKey(currentSettings);
+        batch(() => {
+          typed.set(currentTyped);
+          mistakeSlots.set({ ...currentMistakes });
+          imeWarning.set(false);
+          errorFlashIndex.set(null);
+          lastWrongChar.set(null);
+          popPulse.update((prev) => ({ index: pos, seq: prev.seq + 1 }));
+        });
+        if (currentTyped.length === target.length && Object.keys(currentMistakes).length === 0) {
+          completed = true;
+          break;
+        }
+      } else {
+        mistakeCount.update((count) => count + 1);
+        session.update((prev) => ({ ...prev, combo: 0 }));
+        soundEngine.playError(currentSettings);
+        if (errorFlashTimer) {
+          clearTimeout(errorFlashTimer);
+        }
+        batch(() => {
+          errorFlashIndex.set(pos);
+          lastWrongChar.set(ch);
+          errorPulse.update((seq) => seq + 1);
+        });
+        errorFlashTimer = setTimeout(() => {
+          errorFlashIndex.set(null);
+          lastWrongChar.set(null);
+        }, 700);
+
+        if (currentSettings.mistakePolicy === "backspace") {
+          currentTyped += ch;
+          currentMistakes[pos] = ch;
+          batch(() => {
+            typed.set(currentTyped);
+            mistakeSlots.set({ ...currentMistakes });
+          });
+        }
+      }
+    }
+
+    const wasEmptyBefore = lastRawInput === "";
+    if (completed) {
+      completeCurrentWord();
+      if (wasEmptyBefore && nextRaw !== "") {
+        scheduleInputReset(nextRaw);
+      }
+    } else if (nextRaw !== currentTyped) {
+      scheduleInputReset(nextRaw);
+    } else {
+      lastRawInput = currentTyped;
+      inputValue.set(currentTyped);
+    }
+  }
+
+  function completeCurrentWord(): void {
+    const entry = currentEntry();
+    if (!entry || !engine) {
+      return;
+    }
+    const card = entry.card;
+    const currentSettings = settings();
+    const prevSession = session();
+    const totalMistakes = mistakeCount();
+    const usedHint = hintUsed();
+    const perfect = totalMistakes === 0 && !usedHint;
+
+    if (entry.step === "copy") {
+      const nextCombo = perfect ? prevSession.combo + 1 : 0;
+      soundEngine.playComplete(currentSettings, Math.max(1, nextCombo));
+      const remaining = queue().slice(1);
+      batch(() => {
+        queue.set([{ card, step: "dictation" }, ...remaining]);
+        session.update((prev) => ({ ...prev, combo: nextCombo }));
+        completionPulse.update((prev) => ({
+          seq: prev.seq + 1,
+          combo: nextCombo,
+          isMilestone: false,
+          perfect,
+          label: "1/3 跟打完成 → 进入盲拼",
+          goalReached: false,
+        }));
+      });
+      resetWordInputState();
+      return;
+    }
+
+    const durationMs = Math.max(200, wordStartedAt > 0 ? Date.now() - wordStartedAt : 800);
+    const wordUnits = Math.max(1, card.spelling.length / 5);
+    const wpm = Math.min(260, Math.round((wordUnits / (durationMs / 60000)) * 10) / 10);
+    const totalPresses = Math.max(card.spelling.length, keyEventsBuffer.length);
+    const correctPresses = keyEventsBuffer.filter((ev) => ev.isCorrect).length;
+    const accuracy = Math.round((Math.min(totalPresses, correctPresses) / totalPresses) * 1000) / 10;
+    const nextCombo = perfect ? prevSession.combo + 1 : 0;
+
+    const outcome = engine.recordReview({
+      wordId: card.id,
+      mode: activeMode(),
+      mistakeCount: totalMistakes,
+      hintUsed: usedHint,
+      skipped: false,
+      durationMs,
+      wpm,
+      accuracy,
+      comboAtEnd: nextCombo,
+      manualRating: null,
+      keyEvents: keyEventsBuffer,
+    });
+
+    const hitMilestone = nextCombo > 0 && MILESTONE_COMBOS.has(nextCombo);
+    const justHitDailyGoal =
+      prevSession.todayCompleted < outcome.dailyGoal && outcome.todayCompleted >= outcome.dailyGoal;
+
+    soundEngine.playComplete(currentSettings, Math.max(1, outcome.combo));
+    if (hitMilestone || justHitDailyGoal) {
+      soundEngine.playMilestone(currentSettings);
+    }
+    if (currentSettings.autoPlayOnComplete) {
+      void soundEngine.speakWord(engine, card, currentSettings.accent, currentSettings);
+    }
+
+    let nextQueue = queue().slice(1);
+    const refreshedCard = engine.getWord(card.id) ?? card;
+
+    if (outcome.requeue) {
+      const insertAt = Math.min(4, nextQueue.length);
+      nextQueue.splice(insertAt, 0, { card: refreshedCard, step: "none" });
+    } else if (entry.step === "dictation") {
+      const insertAt = Math.min(3, nextQueue.length);
+      nextQueue.splice(insertAt, 0, { card: refreshedCard, step: "recheck" });
+    }
+
+    if (nextQueue.length === 0) {
+      const reloaded = engine.getPracticeQueue(activeDeckId(), activeMode(), 60);
+      nextQueue = buildEntries(reloaded, activeMode());
+    }
+
+    const nextHeadId = nextQueue.length > 0 ? nextQueue[0].card.id : null;
+    persistCursor(activeDeckId(), activeMode(), nextHeadId, outcome.combo);
+
+    const badgeLabel = justHitDailyGoal
+      ? `达成今日目标 ${outcome.dailyGoal} 词`
+      : hitMilestone
+      ? `${outcome.combo}x 连击里程碑`
+      : entry.step === "recheck"
+      ? "新词三步掌握 ✓"
+      : perfect
+      ? outcome.combo >= 3
+        ? `${outcome.combo}x Perfect`
+        : "Perfect"
+      : `FSRS · ${formatRatingLabel(outcome.ratingLabel)}`;
+
+    batch(() => {
+      queue.set(nextQueue);
+      cardTransitionSeq.update((seq) => seq + 1);
+      completionPulse.update((prev) => ({
+        seq: prev.seq + 1,
+        combo: outcome.combo,
+        isMilestone: hitMilestone || justHitDailyGoal,
+        perfect,
+        label: badgeLabel,
+        goalReached: justHitDailyGoal,
+      }));
+      lastReview.set({
+        wordId: card.id,
+        spelling: card.spelling,
+        ratingLabel: outcome.ratingLabel,
+        ratingCode: outcome.ratingCode,
+        scheduledDays: outcome.scheduledDays,
+        wpm,
+        accuracy,
+      });
+    });
+
+    if (lastReviewTimer) {
+      clearTimeout(lastReviewTimer);
+    }
+    lastReviewTimer = setTimeout(() => {
+      lastReview.set(null);
+    }, 5500);
+
+    resetWordInputState();
+    refreshMeta();
+
+    if (nextQueue.length > 0 && (activeMode() === "listening" || currentSettings.autoPlayOnCard)) {
+      void speakCurrentWord();
+    }
+  }
+
+  function overrideLastReview(ratingCode: number): void {
+    const last = lastReview();
+    if (!last || !engine) {
+      return;
+    }
+    try {
+      const outcome = engine.overrideLastReview(last.wordId, ratingCode);
+      lastReview.set({
+        ...last,
+        ratingLabel: outcome.ratingLabel,
+        ratingCode: outcome.ratingCode,
+        scheduledDays: outcome.scheduledDays,
+      });
+      refreshMeta();
+      showToast(
+        `已将「${last.spelling}」FSRS 评分改为 ${formatRatingLabel(outcome.ratingLabel)}`,
+        "info",
+      );
+    } catch {
+      // Ignore invalid override.
+    }
+  }
+
+  function revealHint(): void {
+    const card = currentCard();
+    if (!card) {
+      return;
+    }
+    const nextReveal = Math.min(card.spelling.length, Math.max(typed().length + 1, hintRevealedCount() + 1));
+    batch(() => {
+      hintUsed.set(true);
+      hintRevealedCount.set(nextReveal);
+      session.update((prev) => ({ ...prev, combo: 0 }));
+    });
+    showToast(`已提示前 ${nextReveal} 个字母（本词将安排复习）`, "warning", 1800);
+    requestTypingFocus();
+  }
+
+  function clearCurrentInput(): void {
+    resetWordInputState();
+    soundEngine.playBackspace(settings());
+    requestTypingFocus();
+  }
+
+  function skipCurrentWord(): void {
+    const entry = currentEntry();
+    if (!entry || !engine) {
+      return;
+    }
+    const card = entry.card;
+    const durationMs = Math.max(200, wordStartedAt > 0 ? Date.now() - wordStartedAt : 500);
+    engine.recordReview({
+      wordId: card.id,
+      mode: activeMode(),
+      mistakeCount: Math.max(1, mistakeCount()),
+      hintUsed: true,
+      skipped: true,
+      durationMs,
+      wpm: 0,
+      accuracy: 0,
+      comboAtEnd: 0,
+      manualRating: 1,
+      keyEvents: keyEventsBuffer,
+    });
+
+    let nextQueue = queue().slice(1);
+    const refreshed = engine.getWord(card.id) ?? card;
+    const insertAt = Math.min(5, nextQueue.length);
+    nextQueue.splice(insertAt, 0, { card: refreshed, step: "none" });
+    if (nextQueue.length === 0) {
+      nextQueue = [{ card: refreshed, step: "none" }];
+    }
+
+    batch(() => {
+      queue.set(nextQueue);
+      cardTransitionSeq.update((seq) => seq + 1);
+    });
+    resetWordInputState();
+    persistCursor(activeDeckId(), activeMode(), nextQueue[0].card.id, 0);
+    refreshMeta();
+    showToast(`已跳过「${card.spelling}」，稍后自动重练`, "warning");
+    requestTypingFocus();
+  }
+
+  function toggleFavoriteCurrent(): void {
+    const card = currentCard();
+    if (!card || !engine) {
+      return;
+    }
+    const isFav = engine.toggleFavorite(card.id);
+    queue.update((items) =>
+      items.map((item) =>
+        item.card.id === card.id ? { ...item, card: { ...item.card, isFavorite: isFav } } : item,
+      ),
+    );
+    refreshMeta();
+    showToast(isFav ? `已加入个人生词本：${card.spelling}` : `已移出收藏：${card.spelling}`, "success");
+  }
+
+  function saveWordEdit(edit: WordEditInput): boolean {
+    if (!engine) {
+      return false;
+    }
+    try {
+      const updated = engine.updateWord(edit);
+      queue.update((items) =>
+        items.map((item) => (item.card.id === updated.id ? { ...item, card: updated } : item)),
+      );
+      editingWord.set(false);
+      resetWordInputState();
+      showToast(`已保存词条修改：${updated.spelling}`, "success");
+      requestTypingFocus();
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "error");
+      return false;
+    }
+  }
+
+  async function speakCurrentWord(accentOverride?: Accent): Promise<void> {
+    const card = currentCard();
+    if (!card || !engine) {
+      return;
+    }
+    const currentSettings = settings();
+    const accent = accentOverride ?? currentSettings.accent;
+    const played = await soundEngine.speakWord(engine, card, accent, currentSettings);
+    audioCache.set(engine.audioCacheStatus());
+    if (!played) {
+      showToast(`发音暂不可用（离线或音频未缓存）：${card.spelling}`, "warning", 2000);
+    }
+    if (network().online) {
+      soundEngine.prefetchQueue(
+        engine,
+        queue()
+          .slice(1, 6)
+          .map((item) => item.card),
+        accent,
+        currentSettings.audioCacheMaxMb,
+      );
+    }
+  }
+
+  function toggleAccentAndSpeak(): void {
+    const nextAccent: Accent = settings().accent === "us" ? "uk" : "us";
+    updateSettings({ accent: nextAccent });
+    showToast(nextAccent === "us" ? "已切换美式发音 (US)" : "已切换英式发音 (UK)", "info", 1500);
+    void speakCurrentWord(nextAccent);
+  }
+
+  function clearAudioCache(): void {
+    if (!engine) {
+      return;
+    }
+    const status = engine.clearAudioCache();
+    audioCache.set(status);
+    showToast("已清理本地发音缓存", "success");
+  }
+
+  async function refreshClipboardCandidate(): Promise<string | null> {
+    try {
+      const raw = await Clipboard.readText();
+      const extracted = VocabUtils.extractWord(raw);
+      clipboardCandidate.set(extracted);
+      return extracted;
+    } catch {
+      clipboardCandidate.set(null);
+      return null;
+    }
+  }
+
+  async function captureClipboardWord(rawOverride?: string): Promise<ClipboardCaptureResult | null> {
+    if (!engine) {
+      return null;
+    }
+    try {
+      const raw = rawOverride ?? (await Clipboard.readText());
+      const result = engine.captureClipboardWord(raw);
+      const captured = engine.getWord(result.wordId);
+      refreshMeta();
+      if (captured) {
+        const remaining = queue().filter((entry) => entry.card.id !== captured.id);
+        const reinforced: QueueEntry[] = [
+          { card: captured, step: "copy" },
+          ...remaining,
+        ];
+        batch(() => {
+          activeDeckId.set(captured.deckId);
+          activeMode.set("dictation");
+          queue.set(reinforced);
+          activeView.set("practice");
+          paletteOpen.set(false);
+        });
+        resetWordInputState();
+        cardTransitionSeq.update((seq) => seq + 1);
+        persistCursor(captured.deckId, "dictation", captured.id, session().combo);
+      }
+      showToast(
+        result.matchedBuiltin
+          ? `已收录「${result.spelling}」（${result.meaningZh}），开始 1 遍跟打 + 1 遍默写`
+          : `已收录「${result.spelling}」到个人生词本`,
+        "success",
+        3200,
+      );
+      requestTypingFocus();
+      return result;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "剪贴板中未检测到英文单词", "warning");
+      return null;
+    }
+  }
+
+  function searchAllWords(query: string, limit = 16): WordSearchHit[] {
+    if (!engine) {
+      return [];
+    }
+    try {
+      return engine.searchWords(query, limit);
+    } catch {
+      return [];
+    }
+  }
+
+  function importTextDeck(deckName: string, format: string, rawContent: string): ImportOutcome {
+    if (!engine) {
+      throw new Error("词库引擎尚未就绪");
+    }
+    const outcome = engine.importTextDeck(deckName, format, rawContent);
+    refreshMeta();
+    refreshStats();
+    showToast(`导入完成：${outcome.deckName}（+${outcome.importedCount} 词）`, "success", 3200);
+    return outcome;
+  }
+
+  function importApkgDeck(deckName: string, bytes: Uint8Array): ImportOutcome {
+    if (!engine) {
+      throw new Error("词库引擎尚未就绪");
+    }
+    const outcome = engine.importApkgDeck(deckName, bytes);
+    refreshMeta();
+    refreshStats();
+    showToast(`Anki 词库导入完成：${outcome.deckName}（+${outcome.importedCount} 词）`, "success", 3200);
+    return outcome;
+  }
+
+  function exportDeck(deckId: string, format: "json" | "csv"): ExportPayload {
+    if (!engine) {
+      throw new Error("词库引擎尚未就绪");
+    }
+    return engine.exportDeck(deckId, format);
+  }
+
+  async function sendMicroReviewNotification(force = false): Promise<boolean> {
+    const currentSettings = settings();
+    const currentSession = session();
+    if (!force) {
+      if (!currentSettings.remindersEnabled || isWithinQuietHours(currentSettings)) {
+        return false;
+      }
+      if (currentSession.totalDueCount === 0) {
+        return false;
+      }
+    }
+    try {
+      let perm = await Notifications.permission();
+      if (perm === "default") {
+        perm = await Notifications.requestPermission();
+      }
+      if (perm !== "granted") {
+        if (force) {
+          showToast("系统通知权限未开启或当前构建不可用", "warning");
+        }
+        return false;
+      }
+      const due = Math.max(1, currentSession.totalDueCount);
+      const ok = await Notifications.show({
+        id: "voca-micro-review",
+        title: "Voca · 碎片化微复习",
+        body: `有 ${due} 个到期词汇待巩固，按全局快捷键花 1 分钟默写吧`,
+      });
+      if (force && ok) {
+        showToast("已发送微复习系统通知", "success");
+      }
+      return ok;
+    } catch {
+      if (force) {
+        showToast("当前运行环境不支持系统通知", "warning");
+      }
+      return false;
+    }
+  }
+
+  function openView(view: AppView): void {
+    if (view === "stats") {
+      refreshStats();
+    } else if (view === "decks" || view === "settings") {
+      refreshMeta();
+    }
+    activeView.set(view);
+    if (view === "practice") {
+      requestTypingFocus();
+    }
+  }
+
+  function openPalette(): void {
+    paletteOpen.set(true);
+    void refreshClipboardCandidate();
+  }
+
+  function closePalette(): void {
+    paletteOpen.set(false);
+    if (activeView() === "practice") {
+      requestTypingFocus();
+    }
+  }
+
+  function registerTypingFocus(fn: (() => void) | null): void {
+    focusCallback = fn;
+  }
+
+  function requestTypingFocus(): void {
+    if (focusCallback) {
+      focusCallback();
+    }
+  }
+
+  function dispose(): void {
+    if (toastTimer) clearTimeout(toastTimer);
+    if (imeWarningTimer) clearTimeout(imeWarningTimer);
+    if (errorFlashTimer) clearTimeout(errorFlashTimer);
+    if (lastReviewTimer) clearTimeout(lastReviewTimer);
+    if (inputSyncTimer) clearTimeout(inputSyncTimer);
+    soundEngine.dispose();
+    if (engine) {
+      engine.dispose();
+      engine = null;
+    }
+  }
+
+  void bootstrap();
+
+  return {
+    ready,
+    bootError,
+    activeView,
+    paletteOpen,
+    editingWord,
+    statsPopoutOpen,
+    settings,
+    session,
+    decks,
+    stats,
+    audioCache,
+    queue,
+    activeDeckId,
+    activeMode,
+    typed,
+    inputValue,
+    mistakeSlots,
+    mistakeCount,
+    hintUsed,
+    hintRevealedCount,
+    errorFlashIndex,
+    lastWrongChar,
+    errorPulse,
+    popPulse,
+    completionPulse,
+    cardTransitionSeq,
+    composing,
+    composingText,
+    imeWarning,
+    lastReview,
+    clipboardCandidate,
+    shortcutError,
+    toast,
+    currentEntry,
+    currentCard,
+    effectiveStep,
+    activeDeckName,
+    showToast,
+    updateSettings,
+    setDailyGoal,
+    switchDeck,
+    switchMode,
+    startWeaknessDrill,
+    jumpToWord,
+    handleCompositionChange,
+    handleKeyPress,
+    handleInputChange,
+    overrideLastReview,
+    revealHint,
+    clearCurrentInput,
+    skipCurrentWord,
+    toggleFavoriteCurrent,
+    saveWordEdit,
+    speakCurrentWord,
+    toggleAccentAndSpeak,
+    clearAudioCache,
+    refreshClipboardCandidate,
+    captureClipboardWord,
+    searchAllWords,
+    importTextDeck,
+    importApkgDeck,
+    exportDeck,
+    refreshMeta,
+    refreshStats,
+    sendMicroReviewNotification,
+    openView,
+    openPalette,
+    closePalette,
+    registerTypingFocus,
+    requestTypingFocus,
+    dispose,
+  };
+}
+
+export type VocaStore = ReturnType<typeof createVocaStore>;
+
+function normalizeMode(raw: string): PracticeMode {
+  switch (raw) {
+    case "listening":
+    case "copy":
+    case "cloze":
+    case "mistake":
+    case "weakness":
+      return raw;
+    default:
+      return "dictation";
+  }
+}
+
+export function formatRatingLabel(label: string): string {
+  switch (label) {
+    case "again":
+      return "Again 重来";
+    case "hard":
+      return "Hard 困难";
+    case "easy":
+      return "Easy 简单";
+    default:
+      return "Good 良好";
+  }
+}
