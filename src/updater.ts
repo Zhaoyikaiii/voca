@@ -2,6 +2,7 @@ import { appInfo, openUrl } from "nsh";
 
 export const UPDATE_REPO = "Zhaoyikaiii/voca";
 export const GITHUB_TAGS_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/tags?per_page=20`;
+export const GITHUB_TAGS_ATOM_URL = `https://github.com/${UPDATE_REPO}/tags.atom`;
 export const GITHUB_RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
 export const FALLBACK_APP_VERSION = "1.0.0";
 
@@ -141,6 +142,74 @@ export function pickLatestSemverTag(
   return best;
 }
 
+export function parseTagsFromAtomFeed(xml: string): GitHubTagEntry[] {
+  const seen = new Set<string>();
+  const entries: GitHubTagEntry[] = [];
+  const pushTag = (raw: string) => {
+    const tag = decodeURIComponent(raw.trim());
+    if (tag && !seen.has(tag)) {
+      seen.add(tag);
+      entries.push({ name: tag });
+    }
+  };
+
+  const linkRe = /\/releases\/tag\/([^"'<\s?#]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = linkRe.exec(xml)) !== null) {
+    if (match[1]) pushTag(match[1]);
+  }
+
+  const idRe = /<id>tag:github\.com,\d+:Repository\/\d+\/([^<\s]+)<\/id>/g;
+  while ((match = idRe.exec(xml)) !== null) {
+    if (match[1]) pushTag(match[1]);
+  }
+
+  return entries;
+}
+
+async function fetchGitHubTagEntries(
+  repo: string,
+): Promise<{ ok: true; entries: GitHubTagEntry[] } | { ok: false; errorMessage: string }> {
+  const apiUrl = `https://api.github.com/repos/${repo}/tags?per_page=20`;
+  const atomUrl = `https://github.com/${repo}/tags.atom`;
+  let apiError = "Network error";
+
+  try {
+    const response = await fetch(apiUrl, {
+      headers: {
+        Accept: "application/vnd.github+json",
+      },
+    });
+    if (response.ok) {
+      const raw = (await response.json()) as unknown;
+      if (Array.isArray(raw)) {
+        return { ok: true, entries: raw as GitHubTagEntry[] };
+      }
+      apiError = "Invalid tags payload";
+    } else {
+      apiError = `HTTP ${response.status}`;
+    }
+  } catch (err) {
+    apiError = err instanceof Error ? err.message : String(err);
+  }
+
+  // Fallback to GitHub's public tags Atom feed (avoids unauthenticated REST API rate limits).
+  try {
+    const atomResponse = await fetch(atomUrl, {
+      headers: {
+        Accept: "application/atom+xml, application/xml, text/xml",
+      },
+    });
+    if (atomResponse.ok) {
+      const xml = await atomResponse.text();
+      return { ok: true, entries: parseTagsFromAtomFeed(xml) };
+    }
+    return { ok: false, errorMessage: `${apiError} / Atom HTTP ${atomResponse.status}` };
+  } catch {
+    return { ok: false, errorMessage: apiError };
+  }
+}
+
 export async function checkLatestTagUpdate(options?: {
   currentVersion?: string;
   repo?: string;
@@ -154,69 +223,10 @@ export async function checkLatestTagUpdate(options?: {
     patch: 0,
     prerelease: [],
   };
-  const apiUrl = `https://api.github.com/repos/${repo}/tags?per_page=20`;
   const fallbackUrl = `https://github.com/${repo}/releases`;
 
-  try {
-    const response = await fetch(apiUrl, {
-      headers: {
-        Accept: "application/vnd.github+json",
-      },
-    });
-    if (!response.ok) {
-      return {
-        status: "error",
-        currentVersion,
-        latestTag: null,
-        latestVersion: null,
-        releaseUrl: fallbackUrl,
-        checkedAt,
-        errorMessage: `HTTP ${response.status}`,
-      };
-    }
-    const raw = (await response.json()) as unknown;
-    if (!Array.isArray(raw)) {
-      return {
-        status: "error",
-        currentVersion,
-        latestTag: null,
-        latestVersion: null,
-        releaseUrl: fallbackUrl,
-        checkedAt,
-        errorMessage: "Invalid tags payload",
-      };
-    }
-    const latest = pickLatestSemverTag(raw as GitHubTagEntry[]);
-    if (!latest) {
-      return {
-        status: "up-to-date",
-        currentVersion,
-        latestTag: null,
-        latestVersion: null,
-        releaseUrl: fallbackUrl,
-        checkedAt,
-      };
-    }
-    const releaseUrl = tagReleaseUrl(latest.tag, repo);
-    if (compareSemver(latest.parsed, currentParsed) > 0) {
-      return {
-        status: "available",
-        currentVersion,
-        latestTag: latest.tag,
-        latestVersion: latest.version,
-        releaseUrl,
-        checkedAt,
-      };
-    }
-    return {
-      status: "up-to-date",
-      currentVersion,
-      latestTag: latest.tag,
-      latestVersion: latest.version,
-      releaseUrl,
-      checkedAt,
-    };
-  } catch (err) {
+  const fetched = await fetchGitHubTagEntries(repo);
+  if (!fetched.ok) {
     return {
       status: "error",
       currentVersion,
@@ -224,9 +234,41 @@ export async function checkLatestTagUpdate(options?: {
       latestVersion: null,
       releaseUrl: fallbackUrl,
       checkedAt,
-      errorMessage: err instanceof Error ? err.message : String(err),
+      errorMessage: fetched.errorMessage,
     };
   }
+
+  const latest = pickLatestSemverTag(fetched.entries);
+  if (!latest) {
+    return {
+      status: "up-to-date",
+      currentVersion,
+      latestTag: null,
+      latestVersion: null,
+      releaseUrl: fallbackUrl,
+      checkedAt,
+    };
+  }
+
+  const releaseUrl = tagReleaseUrl(latest.tag, repo);
+  if (compareSemver(latest.parsed, currentParsed) > 0) {
+    return {
+      status: "available",
+      currentVersion,
+      latestTag: latest.tag,
+      latestVersion: latest.version,
+      releaseUrl,
+      checkedAt,
+    };
+  }
+  return {
+    status: "up-to-date",
+    currentVersion,
+    latestTag: latest.tag,
+    latestVersion: latest.version,
+    releaseUrl,
+    checkedAt,
+  };
 }
 
 export async function openUpdateUrl(url: string): Promise<boolean> {

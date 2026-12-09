@@ -619,3 +619,32 @@ test("renders platform-native shortcut icons on macOS vs Windows", async () => {
   }
   win.app.dispose();
 });
+
+test("falls back to GitHub tags Atom feed when REST API is rate-limited", async () => {
+  const { app } = await openVoca({
+    dbPath: tempDbPath("update_atom_fallback"),
+    network: {
+      ...DEFAULT_AUDIO_NETWORK,
+      "https://api.github.com/repos/Zhaoyikaiii/voca/tags*": {
+        status: 403,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message: "API rate limit exceeded" }),
+      },
+      "https://github.com/Zhaoyikaiii/voca/tags.atom": {
+        status: 200,
+        headers: { "content-type": "application/atom+xml" },
+        body: `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1489360979/v1.3.0</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Zhaoyikaiii/voca/releases/tag/v1.3.0"/>
+    <title>Voca 1.3.0</title>
+  </entry>
+</feed>`,
+      },
+    },
+  });
+
+  await app.waitFor("id:update-prompt-banner");
+  expect(app.texts().some((text) => text.includes("v1.3.0"))).toBe(true);
+});
