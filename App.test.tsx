@@ -300,3 +300,34 @@ test("boots cleanly on Windows without preset voca.dbPath in storage", async () 
   expect(app.texts().some((text) => text.includes("初始化词库失败"))).toBe(false);
   expect(app.texts()).toContain("算法；计算规则");
 });
+
+// 验证默认常驻键帽 Hint 与零点击全键盘直达：无需切换模式，练习页用组合键、统计页直接按单键即可完成全部操作
+test("shows default keycap hints and operates practice and stats controls purely via keyboard", async () => {
+  const { app } = await openVoca({ dbPath: tempDbPath("direct_hints") });
+
+  // 启动后默认直接展示快捷键 Hint，无需按 Alt+F
+  expect(app.shows("id:hint-tag-d")).toBe(true);
+  expect(app.shows("id:hint-tag-e")).toBe(true);
+
+  await app.keyboard.press("mod+d");
+  await app.waitUntil(() => app.texts().includes("★ 已收藏"));
+  expect(app.value("id:typing-input")).toBe("");
+
+  await app.keyboard.press("alt+m");
+  await app.waitUntil(() => app.texts().includes("看词跟打"));
+
+  await app.keyboard.press("mod+e");
+  await app.waitFor("id:word-editor-panel");
+
+  await app.keyboard.press("escape");
+  await app.waitFor("id:typing-input");
+
+  await app.keyboard.press("mod+2");
+  await app.waitFor("id:stats-view");
+
+  // 统计页默认显示 W 键帽，直接按 W 即可启动弱点特训
+  expect(app.shows("id:hint-tag-w")).toBe(true);
+  await app.keyboard.press("w");
+  await app.waitFor("id:typing-input");
+  expect(app.texts()).toContain("弱点特训");
+});

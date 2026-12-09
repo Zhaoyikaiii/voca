@@ -154,6 +154,7 @@ export function createVocaStore() {
   let errorFlashTimer: ReturnType<typeof setTimeout> | null = null;
   let lastReviewTimer: ReturnType<typeof setTimeout> | null = null;
   let focusCallback: (() => void) | null = null;
+  let viewHintActions: Record<string, () => void> = {};
 
   const currentEntry = (): QueueEntry | null => {
     const items = queue();
@@ -1098,6 +1099,26 @@ export function createVocaStore() {
     }
   }
 
+  function setViewHintActions(actions: Record<string, () => void>): () => void {
+    viewHintActions = actions;
+    return () => {
+      if (viewHintActions === actions) {
+        viewHintActions = {};
+      }
+    };
+  }
+
+  function getViewHintActions(): Record<string, () => void> {
+    return viewHintActions;
+  }
+
+  function cyclePracticeMode(): void {
+    const order: PracticeMode[] = ["dictation", "copy", "listening", "cloze", "mistake"];
+    const idx = order.indexOf(activeMode());
+    const next = order[(idx + 1) % order.length];
+    switchMode(next);
+  }
+
   function registerTypingFocus(fn: (() => void) | null): void {
     focusCallback = fn;
   }
@@ -1192,6 +1213,9 @@ export function createVocaStore() {
     openView,
     openPalette,
     closePalette,
+    setViewHintActions,
+    getViewHintActions,
+    cyclePracticeMode,
     registerTypingFocus,
     requestTypingFocus,
     dispose,

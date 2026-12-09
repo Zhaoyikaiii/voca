@@ -4,6 +4,7 @@ import {
   createAnimatedValue,
   createMotion,
   effect,
+  keymap,
   reduceMotion,
   signal,
   Text,
@@ -16,6 +17,7 @@ import { formatRatingLabel, type VocaStore } from "../store";
 import { getPalette } from "../theme";
 import { getModeMeta } from "../types";
 import { FeedbackCanvas } from "./FeedbackCanvas";
+import { compactKey, HintBadge } from "./HintBadge";
 
 interface PracticeStageProps {
   store: VocaStore;
@@ -149,6 +151,25 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
   const exampleZh = signal(props.card.exampleZh);
 
   const palette = () => getPalette();
+
+  const submitEdit = () =>
+    props.store.saveWordEdit({
+      wordId: props.card.id,
+      spelling: spelling(),
+      meaningZh: meaningZh(),
+      phoneticUs: phoneticUs(),
+      pos: pos(),
+      exampleEn: exampleEn(),
+      exampleZh: exampleZh(),
+    });
+
+  let unbindSave = () => {};
+  try {
+    unbindSave = keymap.bind("mod+enter", submitEdit, { when: "always" });
+  } catch {
+    // Ignore unsupported keybinding environments.
+  }
+  cleanup(() => unbindSave());
 
   return (
     <View
@@ -293,18 +314,11 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
         <Button
           testID="save-word-edit-btn"
-          onPress={() =>
-            props.store.saveWordEdit({
-              wordId: props.card.id,
-              spelling: spelling(),
-              meaningZh: meaningZh(),
-              phoneticUs: phoneticUs(),
-              pos: pos(),
-              exampleEn: exampleEn(),
-              exampleZh: exampleZh(),
-            })
-          }
+          onPress={submitEdit}
           style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
             paddingHorizontal: 14,
             paddingVertical: 6,
             borderRadius: 8,
@@ -312,6 +326,7 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
           }}
         >
           <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>保存修改</Text>
+          <HintBadge label={compactKey("mod+enter")} onAccent />
         </Button>
       </View>
     </View>
@@ -453,8 +468,14 @@ export function PracticeStage(props: PracticeStageProps) {
           {/* Top card meta bar */}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <View
+              <Button
+                testID="mode-cycle-btn"
+                accessibilityLabel="切换练习模式"
+                onPress={() => props.store.cyclePracticeMode()}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 8,
                   paddingVertical: 3,
                   borderRadius: 6,
@@ -466,7 +487,8 @@ export function PracticeStage(props: PracticeStageProps) {
                 <Text testID="active-mode-badge" style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
                   {getModeMeta(props.store.activeMode()).label}
                 </Text>
-              </View>
+                <HintBadge label={compactKey("alt+m")} />
+              </Button>
               {props.store.currentCard() ? (
                 <View
                   style={{
@@ -538,6 +560,9 @@ export function PracticeStage(props: PracticeStageProps) {
                 accessibilityLabel="播放单词发音"
                 onPress={() => void props.store.speakCurrentWord()}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 8,
                   paddingVertical: 4,
                   borderRadius: 6,
@@ -549,6 +574,7 @@ export function PracticeStage(props: PracticeStageProps) {
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>
                   {props.store.settings().accent === "uk" ? "英音" : "美音"}
                 </Text>
+                <HintBadge label="Tab" />
               </Button>
 
               <Button
@@ -556,6 +582,9 @@ export function PracticeStage(props: PracticeStageProps) {
                 accessibilityLabel="收藏生词"
                 onPress={() => props.store.toggleFavoriteCurrent()}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 8,
                   paddingVertical: 4,
                   borderRadius: 6,
@@ -579,6 +608,7 @@ export function PracticeStage(props: PracticeStageProps) {
                 >
                   {props.store.currentCard()?.isFavorite ? "★ 已收藏" : "☆ 收藏"}
                 </Text>
+                <HintBadge label={compactKey("mod+d")} />
               </Button>
 
               <Button
@@ -586,6 +616,9 @@ export function PracticeStage(props: PracticeStageProps) {
                 accessibilityLabel="编辑词条"
                 onPress={() => props.store.editingWord.set(true)}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 8,
                   paddingVertical: 4,
                   borderRadius: 6,
@@ -595,6 +628,7 @@ export function PracticeStage(props: PracticeStageProps) {
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>编辑</Text>
+                <HintBadge label={compactKey("mod+e")} />
               </Button>
             </View>
           </View>
@@ -903,6 +937,9 @@ export function PracticeStage(props: PracticeStageProps) {
                 testID="hint-btn"
                 onPress={() => props.store.revealHint()}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 9,
                   paddingVertical: 3,
                   borderRadius: 6,
@@ -912,11 +949,15 @@ export function PracticeStage(props: PracticeStageProps) {
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>提示字母</Text>
+                <HintBadge label={compactKey("alt+h")} />
               </Button>
               <Button
                 testID="skip-btn"
                 onPress={() => props.store.skipCurrentWord()}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 9,
                   paddingVertical: 3,
                   borderRadius: 6,
@@ -926,6 +967,7 @@ export function PracticeStage(props: PracticeStageProps) {
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>跳过重练</Text>
+                <HintBadge label={compactKey("mod+enter")} />
               </Button>
             </View>
           </View>

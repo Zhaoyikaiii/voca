@@ -22,6 +22,7 @@ import {
 } from "nsh/desktop";
 import trayIcon from "./assets/tray-icon.svg";
 import { CommandPalette } from "./src/components/CommandPalette";
+import { compactKey, DECK_HINT_KEYS, HintBadge } from "./src/components/HintBadge";
 import { ImportExportView } from "./src/components/ImportExportView";
 import { PracticeStage } from "./src/components/PracticeStage";
 import { SettingsView } from "./src/components/SettingsView";
@@ -41,10 +42,21 @@ function safeKeyLabel(keystroke: string, fallback: string): string {
 function safeBindKey(
   keystroke: string,
   handler: () => void,
-  options?: { when?: "always" | "notEditing"; scope?: "app" | "window" },
+  options?: { when?: "always" | "notEditing"; overFocused?: boolean | "pointer"; scope?: "app" | "window" },
 ): () => void {
   try {
     return keymap.bind(keystroke, handler, options);
+  } catch {
+    return () => {};
+  }
+}
+
+function safeBindKeys(
+  bindings: Record<string, () => void>,
+  options?: { when?: "always" | "notEditing"; overFocused?: boolean | "pointer"; scope?: "app" | "window" },
+): () => void {
+  try {
+    return keymap.bind(bindings, options);
   } catch {
     return () => {};
   }
@@ -115,7 +127,26 @@ function MainContent(props: MainContentProps) {
     safeBindKey("mod+1", () => props.store.openView("practice"), { when: "always" }),
     safeBindKey("mod+2", () => props.store.openView("stats"), { when: "always" }),
     safeBindKey("mod+3", () => props.store.openView("decks"), { when: "always" }),
+    safeBindKey("mod+4", () => props.store.openView("settings"), { when: "always" }),
     safeBindKey("mod+,", () => props.store.openView("settings"), { when: "always" }),
+    safeBindKey(
+      "alt+d",
+      () => {
+        if (!props.store.editingWord()) {
+          props.store.openPalette();
+        }
+      },
+      { when: "always" },
+    ),
+    safeBindKey(
+      "alt+m",
+      () => {
+        if (props.store.activeView() === "practice" && !props.store.paletteOpen() && !props.store.editingWord()) {
+          props.store.cyclePracticeMode();
+        }
+      },
+      { when: "always" },
+    ),
     safeBindKey(
       "tab",
       () => {
@@ -180,6 +211,20 @@ function MainContent(props: MainContentProps) {
       { when: "always" },
     ),
     safeBindKey(
+      "mod+e",
+      () => {
+        if (
+          props.store.activeView() === "practice" &&
+          !props.store.paletteOpen() &&
+          !props.store.editingWord() &&
+          props.store.currentCard()
+        ) {
+          props.store.editingWord.set(true);
+        }
+      },
+      { when: "always" },
+    ),
+    safeBindKey(
       "mod+shift+v",
       () => {
         void props.store.captureClipboardWord();
@@ -210,6 +255,72 @@ function MainContent(props: MainContentProps) {
     ),
   ];
 
+  // Direct single-key shortcuts on non-typing views (stats / decks / settings) when no input is focused.
+  effect(() => {
+    const view = props.store.activeView();
+    if (view === "practice" || props.store.paletteOpen() || props.store.editingWord()) {
+      return;
+    }
+    const decks = props.store.decks();
+
+    const bindings: Record<string, () => void> = {
+      "1": () => props.store.openView("practice"),
+      "2": () => props.store.openView("stats"),
+      "3": () => props.store.openView("decks"),
+      "4": () => props.store.openView("settings"),
+    };
+
+    if (view === "stats") {
+      bindings.o = () => props.onOpenStatsPopout();
+      bindings.w = () => props.store.startWeaknessDrill();
+    } else if (view === "decks") {
+      decks.slice(0, DECK_HINT_KEYS.length).forEach((deck, idx) => {
+        bindings[DECK_HINT_KEYS[idx]] = () => props.store.switchDeck(deck.id);
+      });
+    } else if (view === "settings") {
+      bindings.t = () => {
+        const order = ["dark", "system", "light"] as const;
+        const cur = props.store.settings().theme;
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        props.store.updateSettings({ theme: next });
+      };
+      bindings.g = () => {
+        const goals = [10, 20, 30, 50];
+        const cur = props.store.session().dailyGoal;
+        const idx = goals.indexOf(cur);
+        props.store.setDailyGoal(goals[(idx + 1) % goals.length]);
+      };
+      bindings.l = () => {
+        const cur = props.store.settings().mistakePolicy;
+        props.store.updateSettings({ mistakePolicy: cur === "lock" ? "backspace" : "lock" });
+      };
+      bindings.c = () => {
+        props.store.updateSettings({ newWordMicroCycle: !props.store.settings().newWordMicroCycle });
+      };
+      bindings.v = () => {
+        props.store.updateSettings({ soundEnabled: !props.store.settings().soundEnabled });
+      };
+      bindings.b = () => {
+        const presets = ["red", "blue", "wood"] as const;
+        const cur = props.store.settings().soundPreset;
+        const next = presets[(presets.indexOf(cur) + 1) % presets.length];
+        props.store.updateSettings({ soundPreset: next });
+      };
+      bindings.x = () => props.store.clearAudioCache();
+      bindings.r = () => {
+        props.store.updateSettings({ remindersEnabled: !props.store.settings().remindersEnabled });
+      };
+    }
+
+    const extra = props.store.getViewHintActions();
+    for (const [k, handler] of Object.entries(extra)) {
+      bindings[k.toLowerCase()] = handler;
+    }
+
+    const unbindViewKeys = safeBindKeys(bindings, { when: "notEditing" });
+    return () => unbindViewKeys();
+  });
+
   cleanup(() => {
     for (const unbind of unbindAll) {
       unbind();
@@ -222,11 +333,11 @@ function MainContent(props: MainContentProps) {
     return Math.min(100, Math.round((sess.todayCompleted / goal) * 100));
   };
 
-  const navItems: { id: AppView; label: string }[] = [
-    { id: "practice", label: "练习" },
-    { id: "stats", label: "统计" },
-    { id: "decks", label: "词书" },
-    { id: "settings", label: "设置" },
+  const navItems: { id: AppView; label: string; keystroke: string }[] = [
+    { id: "practice", label: "练习", keystroke: "mod+1" },
+    { id: "stats", label: "统计", keystroke: "mod+2" },
+    { id: "decks", label: "词书", keystroke: "mod+3" },
+    { id: "settings", label: "设置", keystroke: "mod+4" },
   ];
 
   const isWindows = platform.os === "windows";
@@ -275,6 +386,9 @@ function MainContent(props: MainContentProps) {
             testID="deck-switcher-trigger"
             onPress={() => props.store.openPalette()}
             style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
               paddingHorizontal: 8,
               paddingVertical: 3,
               borderRadius: 6,
@@ -286,6 +400,7 @@ function MainContent(props: MainContentProps) {
             <Text testID="active-deck-name" style={{ fontSize: 11, fontWeight: "500", color: palette().textSecondary }}>
               {props.store.activeDeckName()}
             </Text>
+            <HintBadge label={compactKey("alt+d")} />
           </Button>
         </View>
 
@@ -308,7 +423,10 @@ function MainContent(props: MainContentProps) {
               selected={props.store.activeView() === tab.id}
               onPress={() => props.store.openView(tab.id)}
               style={{
-                paddingHorizontal: 10,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 8,
                 paddingVertical: 4,
                 borderRadius: 6,
                 backgroundColor:
@@ -334,6 +452,7 @@ function MainContent(props: MainContentProps) {
               >
                 {tab.label}
               </Text>
+              <HintBadge label={compactKey(tab.keystroke)} />
             </Button>
           ))}
         </View>
@@ -345,6 +464,9 @@ function MainContent(props: MainContentProps) {
             accessibilityLabel="切换窗口置顶与失焦收起"
             onPress={() => props.onTogglePin()}
             style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
               paddingHorizontal: 8,
               paddingVertical: 3,
               borderRadius: 6,
@@ -366,6 +488,7 @@ function MainContent(props: MainContentProps) {
             >
               {props.store.settings().pinned ? "已钉住" : "自动收起"}
             </Text>
+            <HintBadge label={compactKey("mod+p")} />
           </Button>
 
           <Button
@@ -526,6 +649,8 @@ function MainContent(props: MainContentProps) {
               <ShortcutPill keys={safeKeyLabel("tab", "Tab")} label="发音" />
               <HairlineDivider />
               <ShortcutPill keys={safeKeyLabel("alt+h", "⌥H")} label="提示" />
+              <HairlineDivider />
+              <ShortcutPill keys={compactKey("mod+enter")} label="跳过" />
               <HairlineDivider />
               <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label="动作" />
             </>

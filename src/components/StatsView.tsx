@@ -5,6 +5,7 @@ import type { KeyStatSummary } from "voca-native";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
 import { ANSI_KEYBOARD_ROWS } from "../types";
+import { HintBadge } from "./HintBadge";
 
 interface StatsViewProps {
   store: VocaStore;
@@ -75,6 +76,9 @@ export function StatsView(props: StatsViewProps) {
               testID="open-stats-popout-btn"
               onPress={() => props.onOpenPopout?.()}
               style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
                 paddingHorizontal: 10,
                 paddingVertical: 6,
                 borderRadius: 7,
@@ -86,12 +90,16 @@ export function StatsView(props: StatsViewProps) {
               <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textSecondary }}>
                 独立窗口展开
               </Text>
+              <HintBadge label="O" />
             </Button>
           ) : null}
           <Button
             testID="start-weakness-drill-btn"
             onPress={() => props.store.startWeaknessDrill()}
             style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
               paddingHorizontal: 12,
               paddingVertical: 6,
               borderRadius: 8,
@@ -101,6 +109,7 @@ export function StatsView(props: StatsViewProps) {
             <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
               生成 20 词弱点特训
             </Text>
+            <HintBadge label="W" onAccent />
           </Button>
         </View>
       </View>

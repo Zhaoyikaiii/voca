@@ -1,7 +1,8 @@
-import { Clipboard, Picker, Scroll, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, Picker, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
+import { DECK_HINT_KEYS, HintBadge } from "./HintBadge";
 
 interface ImportExportViewProps {
   store: VocaStore;
@@ -85,6 +86,13 @@ export function ImportExportView(props: ImportExportViewProps) {
     }
   }
 
+  cleanup(
+    props.store.setViewHintActions({
+      i: () => void handlePickFile(),
+      x: () => handlePasteImport(),
+    }),
+  );
+
   return (
     <Scroll
       testID="decks-view"
@@ -104,6 +112,9 @@ export function ImportExportView(props: ImportExportViewProps) {
           testID="pick-deck-file-btn"
           onPress={() => void handlePickFile()}
           style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
             paddingHorizontal: 12,
             paddingVertical: 6,
             borderRadius: 8,
@@ -113,12 +124,13 @@ export function ImportExportView(props: ImportExportViewProps) {
           <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
             选择本地文件导入
           </Text>
+          <HintBadge label="I" onAccent />
         </Button>
       </View>
 
       {/* Deck list */}
       <View style={{ gap: 8 }}>
-        {props.store.decks().map((deck) => (
+        {props.store.decks().map((deck, idx) => (
           <View
             style={{
               flexDirection: "row",
@@ -155,6 +167,9 @@ export function ImportExportView(props: ImportExportViewProps) {
               <Button
                 onPress={() => props.store.switchDeck(deck.id)}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: 7,
@@ -166,6 +181,9 @@ export function ImportExportView(props: ImportExportViewProps) {
                 <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
                   开始练习
                 </Text>
+                {idx < DECK_HINT_KEYS.length ? (
+                  <HintBadge label={DECK_HINT_KEYS[idx].toUpperCase()} />
+                ) : null}
               </Button>
               <Button
                 testID={`export-json-${deck.id}`}
@@ -287,6 +305,9 @@ export function ImportExportView(props: ImportExportViewProps) {
             testID="submit-paste-import-btn"
             onPress={() => handlePasteImport()}
             style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
               paddingHorizontal: 12,
               paddingVertical: 6,
               borderRadius: 7,
@@ -296,6 +317,7 @@ export function ImportExportView(props: ImportExportViewProps) {
             <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
               立即导入入库
             </Text>
+            <HintBadge label="X" onAccent />
           </Button>
         </View>
       </View>

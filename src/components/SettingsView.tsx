@@ -3,6 +3,7 @@ import { Button, Input, Switch } from "nsh/base";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
 import type { EffectIntensity, MistakePolicy, SoundPreset, ThemePreference } from "../types";
+import { HintBadge } from "./HintBadge";
 
 interface SettingsViewProps {
   store: VocaStore;
@@ -128,7 +129,10 @@ export function SettingsView(props: SettingsViewProps) {
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 12, color: palette().textPrimary }}>外观主题</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: palette().textPrimary }}>外观主题</Text>
+            <HintBadge label="T" />
+          </View>
           <View style={{ flexDirection: "row", gap: 6 }}>
             {([
               { id: "system", label: "跟随系统" },
@@ -179,7 +183,10 @@ export function SettingsView(props: SettingsViewProps) {
         </Text>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 12, color: palette().textPrimary }}>每日目标词数</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: palette().textPrimary }}>每日目标词数</Text>
+            <HintBadge label="G" />
+          </View>
           <View style={{ flexDirection: "row", gap: 6 }}>
             {[10, 20, 30, 50].map((goal) => (
               <Button
@@ -218,7 +225,10 @@ export function SettingsView(props: SettingsViewProps) {
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 12, color: palette().textPrimary }}>错键处理策略</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: palette().textPrimary }}>错键处理策略</Text>
+            <HintBadge label="L" />
+          </View>
           <View style={{ flexDirection: "row", gap: 6 }}>
             {([
               { id: "lock", label: "即时锁定等待正确键" },
@@ -255,7 +265,10 @@ export function SettingsView(props: SettingsViewProps) {
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <View style={{ gap: 2 }}>
-            <Text style={{ fontSize: 12, color: palette().textPrimary }}>新词三步微循环</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={{ fontSize: 12, color: palette().textPrimary }}>新词三步微循环</Text>
+              <HintBadge label="C" />
+            </View>
             <Text style={{ fontSize: 11, color: palette().textMuted }}>
               跟打 1 遍 → 看义默写 1 遍 → 间隔 3 词再次盲打复检
             </Text>
@@ -298,7 +311,10 @@ export function SettingsView(props: SettingsViewProps) {
         </Text>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 12, color: palette().textPrimary }}>逐键与连击升调音效</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: palette().textPrimary }}>逐键与连击升调音效</Text>
+            <HintBadge label="V" />
+          </View>
           <Switch
             testID="sound-enabled-switch"
             checked={cfg().soundEnabled}
@@ -321,7 +337,10 @@ export function SettingsView(props: SettingsViewProps) {
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 12, color: palette().textPrimary }}>按键音预设</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: palette().textPrimary }}>按键音预设</Text>
+            <HintBadge label="B" />
+          </View>
           <View style={{ flexDirection: "row", gap: 6 }}>
             {([
               { id: "red", label: "静谧红轴" },
@@ -453,6 +472,9 @@ export function SettingsView(props: SettingsViewProps) {
             testID="clear-audio-cache-btn"
             onPress={() => props.store.clearAudioCache()}
             style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
               paddingHorizontal: 10,
               paddingVertical: 5,
               borderRadius: 7,
@@ -460,6 +482,7 @@ export function SettingsView(props: SettingsViewProps) {
             }}
           >
             <Text style={{ fontSize: 11, color: palette().textSecondary }}>一键清理缓存</Text>
+            <HintBadge label="X" />
           </Button>
         </View>
       </View>
@@ -477,9 +500,12 @@ export function SettingsView(props: SettingsViewProps) {
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <View style={{ gap: 2 }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-              碎片化微复习提醒
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
+                碎片化微复习提醒
+              </Text>
+              <HintBadge label="R" />
+            </View>
             <Text style={{ fontSize: 11, color: palette().textMuted }}>
               存在到期 FSRS 词汇时定时推送轻量系统通知
             </Text>
