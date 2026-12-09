@@ -45,16 +45,22 @@ impl VocabUtils {
         let blank = "_".repeat(trimmed.len().max(4));
         let lower_sentence = sentence.to_ascii_lowercase();
         let lower_target = trimmed.to_ascii_lowercase();
-        if let Some(pos) = lower_sentence.find(&lower_target) {
-            let end = pos + lower_target.len();
-            let mut masked = String::with_capacity(sentence.len() + 4);
-            masked.push_str(&sentence[..pos]);
+        let mut masked = String::with_capacity(sentence.len() + 8);
+        let mut cursor = 0usize;
+        let mut matched = false;
+        while let Some(rel) = lower_sentence[cursor..].find(&lower_target) {
+            let start = cursor + rel;
+            let end = start + lower_target.len();
+            masked.push_str(&sentence[cursor..start]);
             masked.push_str(&blank);
-            masked.push_str(&sentence[end..]);
-            masked
-        } else {
-            sentence
+            cursor = end;
+            matched = true;
         }
+        if !matched {
+            return sentence;
+        }
+        masked.push_str(&sentence[cursor..]);
+        masked
     }
 
     /// Computes the pentatonic pitch playback rate for a given combo count.
@@ -240,5 +246,20 @@ impl VocabEngine {
     pub fn clear_audio_cache(&self) -> Result<AudioCacheStatus, String> {
         let guard = self.db.lock().map_err(|_| "Database lock poisoned".to_owned())?;
         guard.clear_audio_cache()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VocabUtils;
+
+    #[test]
+    fn mask_cloze_replaces_all_case_insensitive_occurrences() {
+        let masked = VocabUtils::mask_cloze(
+            "Algorithm design matters when an algorithm scales.".to_owned(),
+            "algorithm".to_owned(),
+        );
+        assert_eq!(masked, "_________ design matters when an _________ scales.");
+        assert!(!masked.to_ascii_lowercase().contains("algorithm"));
     }
 }

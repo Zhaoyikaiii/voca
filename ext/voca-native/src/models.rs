@@ -41,6 +41,8 @@ pub struct WordCard {
     pub phonetic_uk: String,
     /// Concise Chinese definition.
     pub meaning_zh: String,
+    /// Concise English definition.
+    pub meaning_en: String,
     /// Part of speech abbreviation (n., v., adj., etc.).
     pub pos: String,
     /// English example sentence containing the target word.
@@ -208,6 +210,8 @@ pub struct WordSearchHit {
     pub spelling: String,
     /// Chinese meaning.
     pub meaning_zh: String,
+    /// English meaning.
+    pub meaning_en: String,
     /// US phonetic transcription.
     pub phonetic_us: String,
     /// Part of speech.
@@ -344,6 +348,8 @@ pub struct ClipboardCaptureResult {
     pub spelling: String,
     /// Resolved Chinese meaning.
     pub meaning_zh: String,
+    /// Resolved English meaning.
+    pub meaning_en: String,
     /// Resolved US phonetic.
     pub phonetic_us: String,
     /// Whether the word matched an existing or built-in dictionary entry.
@@ -361,6 +367,8 @@ pub struct WordEditInput {
     pub spelling: String,
     /// Updated Chinese definition.
     pub meaning_zh: String,
+    /// Optional updated English definition.
+    pub meaning_en: Option<String>,
     /// Updated US phonetic.
     pub phonetic_us: String,
     /// Updated part of speech.

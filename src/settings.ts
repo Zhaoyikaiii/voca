@@ -1,5 +1,5 @@
 import { platform, setColorScheme, Storage } from "nsh";
-import type { VocaSettings } from "./types";
+import type { AppLanguage, VocaSettings } from "./types";
 
 export const SETTINGS_STORAGE_KEY = "voca.settings.v1";
 export const DB_PATH_STORAGE_KEY = "voca.dbPath";
@@ -10,6 +10,7 @@ export function defaultGlobalShortcut(): string {
 
 export function createDefaultSettings(): VocaSettings {
   return {
+    language: "en",
     theme: "dark",
     pinned: false,
     globalShortcut: defaultGlobalShortcut(),
@@ -41,7 +42,8 @@ export async function loadSettings(): Promise<VocaSettings> {
       return defaults;
     }
     const parsed = JSON.parse(raw) as Partial<VocaSettings>;
-    return { ...defaults, ...parsed };
+    const language: AppLanguage = parsed.language === "zh" ? "zh" : "en";
+    return { ...defaults, ...parsed, language };
   } catch {
     return defaults;
   }

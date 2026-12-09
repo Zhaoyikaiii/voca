@@ -1,5 +1,6 @@
 import { cleanup, Clipboard, Picker, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { localizeDeckName } from "../i18n";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
 import { DECK_HINT_KEYS, HintBadge } from "./HintBadge";
@@ -8,17 +9,18 @@ interface ImportExportViewProps {
   store: VocaStore;
 }
 
-const SAMPLE_PLACEHOLDER =
-  "支持 JSON 数组、CSV (spelling,meaning_zh,phonetic_us,pos) 或 Markdown 表格 / 列表：\n- resilient: 有韧性的\n- latency: 延迟";
-
 export function ImportExportView(props: ImportExportViewProps) {
-  const deckName = signal("我的导入词书");
+  const deckNameDirty = signal(false);
+  const customDeckName = signal("");
   const format = signal<"markdown" | "csv" | "json">("markdown");
   const rawContent = signal("");
   const statusText = signal<string | null>(null);
   const exportedPreview = signal<{ filename: string; content: string; count: number } | null>(null);
 
   const palette = () => getPalette();
+  const msg = () => props.store.messages().importExport;
+  const lang = () => props.store.language();
+  const displayedDeckName = () => (deckNameDirty() ? customDeckName() : msg().defaultDeckName);
 
   async function handlePickFile(): Promise<void> {
     try {
@@ -26,7 +28,7 @@ export function ImportExportView(props: ImportExportViewProps) {
         multiple: false,
         filters: [
           {
-            name: "词书文件 (JSON / CSV / Markdown / Anki .apkg)",
+            name: msg().fileFilterName,
             extensions: ["json", "csv", "tsv", "md", "markdown", "txt", "apkg"],
           },
         ],
@@ -36,38 +38,39 @@ export function ImportExportView(props: ImportExportViewProps) {
       }
       const chosen = picked[0];
       if (!chosen.file || chosen.status === "tooLarge") {
-        statusText.set("文件过大或不可读");
+        statusText.set(msg().fileUnreadable);
         return;
       }
-      const baseName = chosen.name.replace(/\.[^.]+$/, "") || deckName();
+      const baseName = chosen.name.replace(/\.[^.]+$/, "") || displayedDeckName();
       const ext = chosen.name.split(".").pop()?.toLowerCase() ?? "";
       if (ext === "apkg") {
         const buf = await chosen.file.arrayBuffer();
         const outcome = props.store.importApkgDeck(baseName, new Uint8Array(buf));
-        statusText.set(`已导入 Anki 词库「${outcome.deckName}」：+${outcome.importedCount} 词`);
+        statusText.set(msg().importedApkg(outcome.deckName, outcome.importedCount));
       } else {
         const text = await chosen.file.text();
         const detected = ext === "json" ? "json" : ext === "csv" || ext === "tsv" ? "csv" : "markdown";
         const outcome = props.store.importTextDeck(baseName, detected, text);
-        statusText.set(`已导入「${outcome.deckName}」（${outcome.format}）：+${outcome.importedCount} 词`);
+        statusText.set(msg().importedFile(outcome.deckName, outcome.format, outcome.importedCount));
       }
     } catch (err) {
-      statusText.set(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+      statusText.set(msg().importFailed(err instanceof Error ? err.message : String(err)));
     }
   }
 
   function handlePasteImport(): void {
     const content = rawContent().trim();
     if (!content) {
-      statusText.set("请先粘贴 JSON / CSV / Markdown 词表内容");
+      statusText.set(msg().pasteEmpty);
       return;
     }
     try {
-      const outcome = props.store.importTextDeck(deckName().trim() || "自定义词书", format(), content);
-      statusText.set(`导入成功：「${outcome.deckName}」共 ${outcome.importedCount} 词（跳过 ${outcome.skippedCount}）`);
+      const targetName = displayedDeckName().trim() || msg().fallbackDeckName;
+      const outcome = props.store.importTextDeck(targetName, format(), content);
+      statusText.set(msg().pasteSuccess(outcome.deckName, outcome.importedCount, outcome.skippedCount));
       rawContent.set("");
     } catch (err) {
-      statusText.set(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+      statusText.set(msg().importFailed(err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -80,7 +83,7 @@ export function ImportExportView(props: ImportExportViewProps) {
         count: payload.wordCount,
       });
       await Clipboard.writeText(payload.content);
-      props.store.showToast(`已导出 ${payload.filename}（${payload.wordCount} 词）并复制到剪贴板`, "success");
+      props.store.showToast(msg().exportToast(payload.filename, payload.wordCount), "success");
     } catch (err) {
       props.store.showToast(err instanceof Error ? err.message : String(err), "error");
     }
@@ -99,13 +102,13 @@ export function ImportExportView(props: ImportExportViewProps) {
       style={{ flex: 1 }}
       contentStyle={{ paddingHorizontal: 18, paddingVertical: 12, gap: 12 }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <View style={{ gap: 2 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={{ fontSize: 16, fontWeight: "700", color: palette().textPrimary }}>
-            词书管理与多格式导入导出
+            {msg().title}
           </Text>
           <Text style={{ fontSize: 11, color: palette().textMuted }}>
-            内置词书开箱即用，支持 JSON / CSV / Markdown / Anki .apkg 毫秒入库
+            {msg().subtitle}
           </Text>
         </View>
         <Button
@@ -122,7 +125,7 @@ export function ImportExportView(props: ImportExportViewProps) {
           }}
         >
           <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
-            选择本地文件导入
+            {msg().pickFileBtn}
           </Text>
           <HintBadge label="I" onAccent />
         </Button>
@@ -150,16 +153,21 @@ export function ImportExportView(props: ImportExportViewProps) {
             <View style={{ flex: 1, gap: 2 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-                  {deck.name}
+                  {localizeDeckName(deck.id, deck.name, lang())}
                 </Text>
                 {props.store.activeDeckId() === deck.id ? (
                   <Text style={{ fontSize: 10, fontWeight: "700", color: palette().accent }}>
-                    当前
+                    {msg().activeBadge}
                   </Text>
                 ) : null}
               </View>
               <Text style={{ fontSize: 11, color: palette().textMuted }}>
-                共 {deck.wordCount} 词 · 掌握 {deck.masteredCount} · 学习中 {deck.learningCount} · 待复习 {deck.dueCount}
+                {msg().deckStats(
+                  deck.wordCount,
+                  deck.masteredCount,
+                  deck.learningCount,
+                  deck.dueCount,
+                )}
               </Text>
             </View>
 
@@ -179,7 +187,7 @@ export function ImportExportView(props: ImportExportViewProps) {
                 }}
               >
                 <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
-                  开始练习
+                  {msg().practiceBtn}
                 </Text>
                 {idx < DECK_HINT_KEYS.length ? (
                   <HintBadge label={DECK_HINT_KEYS[idx].toUpperCase()} />
@@ -230,15 +238,18 @@ export function ImportExportView(props: ImportExportViewProps) {
         }}
       >
         <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-          粘贴词表快速导入
+          {msg().pasteTitle}
         </Text>
 
         <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
           <Input
             testID="import-deck-name-input"
-            value={deckName()}
-            placeholder="输入新词书名称"
-            onChange={(e) => deckName.set(e.value)}
+            value={displayedDeckName()}
+            placeholder={msg().deckNamePlaceholder}
+            onChange={(e) => {
+              deckNameDirty.set(true);
+              customDeckName.set(e.value);
+            }}
             style={{
               flex: 1,
               height: 32,
@@ -283,7 +294,7 @@ export function ImportExportView(props: ImportExportViewProps) {
           testID="import-content-input"
           multiline
           value={rawContent()}
-          placeholder={SAMPLE_PLACEHOLDER}
+          placeholder={msg().samplePlaceholder}
           onChange={(e) => rawContent.set(e.value)}
           style={{
             height: 82,
@@ -297,8 +308,8 @@ export function ImportExportView(props: ImportExportViewProps) {
           }}
         />
 
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text testID="import-status-text" style={{ fontSize: 11, color: palette().emerald }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <Text testID="import-status-text" style={{ fontSize: 11, color: palette().emerald, flex: 1 }}>
             {statusText() ?? ""}
           </Text>
           <Button
@@ -315,7 +326,7 @@ export function ImportExportView(props: ImportExportViewProps) {
             }}
           >
             <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
-              立即导入入库
+              {msg().importNowBtn}
             </Text>
             <HintBadge label="X" onAccent />
           </Button>
@@ -335,7 +346,7 @@ export function ImportExportView(props: ImportExportViewProps) {
           }}
         >
           <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
-            最近导出：{exportedPreview()!.filename}（{exportedPreview()!.count} 词，已写入剪贴板）
+            {msg().exportPreviewTitle(exportedPreview()!.filename, exportedPreview()!.count)}
           </Text>
           <Text style={{ fontSize: 10, color: palette().textMuted, numberOfLines: 4 }}>
             {exportedPreview()!.content}

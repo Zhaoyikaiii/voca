@@ -1,44 +1,96 @@
 # Voca
 
-Raycast 风格的原生桌面打字背单词客户端，基于 [Native Shell (NSH)](https://nsh.dev/docs/) 构建（TSX 界面层 + Rust `ext/voca-native` 核心引擎）。
+A Raycast-inspired native desktop typing vocabulary trainer built with [Native Shell (NSH)](https://nsh.dev/docs/), pairing a reactive TSX interface with a Rust (`ext/voca-native`) SQLite + FSRS-5 engine.
 
-## 目录结构
+## Architecture
+
+- **Native UI Layer (`App.tsx`, `src/`)**: Lightweight frameless HUD popup (`680×460`, min `600×420`), system tray presence, global summon hotkey, full keyboard-first navigation with persistent keycap hints, pre-decoded mechanical key audio, and GPU-accelerated (WGSL with Canvas fallback) completion feedback.
+- **Rust Core Engine (`ext/voca-native/`)**: Local SQLite (WAL mode) storage with backward-compatible migrations, FSRS-5 spaced-repetition scheduling, 60 built-in bilingual vocabulary entries across 5 decks (`programming`, `cet4`, `cet6`, `ielts_toefl`, `gre`), multi-format import/export (JSON, CSV, Markdown, Anki `.apkg`), offline audio caching, cloze masking, and keystroke latency/bigram weakness analytics.
+- **Bilingual i18n (`src/i18n.ts`)**: Defaults to **English (`en`)** with real-time switching to **Chinese (`zh`)** via Settings (`I`) or Command Palette (`Switch Language`), persisted in `Storage`. Built-in deck titles, mode labels, notifications, and system tray menus localize automatically. English mode displays concise non-spoiling `meaningEn` definitions (falling back to `meaningZh` for custom words) without Chinese example translations; Chinese mode displays `meaningZh` (falling back to `meaningEn`) alongside Chinese translations. Blind practice modes (`dictation`, `listening`, `mistake`, `weakness`) mask the target word in example sentences until completion, while `copy` mode and micro-cycle step 1 reveal the full sentence.
+
+## Directory Structure
 
 ```text
-App.tsx                       浮窗宿主、托盘菜单、全局快捷键、视图切换与底部动作栏
-App.test.tsx                  11 项 NSH 无头端到端交互测试
+App.tsx                        Popup window host, system tray, global shortcut, navigation & footer bar
+App.test.tsx                   Headless NSH end-to-end test suite
+Makefile                       Cross-platform dev, check, test, build, lint & packaging targets
+nsh.json                       NSH app manifest (com.voca.desktop, single-instance, voca-native)
 src/
-├── store.ts                  打字状态机、IME 防护、新词三步微循环、FSRS 覆盖与剪贴板收录
-├── sound.ts                  Sound 预解码按键音/升调完成音与 AudioPlayer 离线发音缓存
-├── settings.ts               Storage 轻量配置持久化与静默时段判断
-├── theme.ts / types.ts       深浅色自适应主题与练习模式定义
+├── i18n.ts                    Typed EN/ZH message catalog, deck localization & meaning resolver
+├── store.ts                   Typing state machine, IME guard, 3-step micro-cycle & FSRS overrides
+├── sound.ts                   Pre-decoded keystroke/combo audio & offline pronunciation cache
+├── settings.ts                Persistent Storage settings, theme preference & quiet hours
+├── theme.ts                   Adaptive dark and light semantic palettes
+├── types.ts                   Shared TypeScript domain types and practice mode definitions
 └── components/
-    ├── PracticeStage.tsx     逐字符槽位、弹簧光标、错键抖动、FSRS 评分条与词条内联编辑
-    ├── FeedbackCanvas.tsx    WGSL 径向光效（带 Canvas 回退）与里程碑粒子反馈
-    ├── CommandPalette.tsx    Mod+K 原生虚拟化命令面板与跨词书检索
-    ├── StatsView.tsx         Plot 热力图/WPM/掌握度图表、ANSI 键盘热图与弱点特训
-    ├── ImportExportView.tsx  词书管理、JSON/CSV/Markdown/.apkg 导入与备份导出
-    └── SettingsView.tsx      全局快捷键冲突提示、音效/动效、缓存清理与提醒设置
-ext/voca-native/              Rust SQLite WAL 持久层、FSRS-5 调度、导入导出与弱点分析
-assets/                       应用图标、托盘图标与 7 个预解码 WAV 音效
+    ├── PracticeStage.tsx      Character slots, spring cursor, anti-spoiler examples & word editor
+    ├── FeedbackCanvas.tsx     WGSL radial glow shader (Canvas fallback) & milestone particles
+    ├── CommandPalette.tsx     Mod+K virtualized command palette & cross-deck word search
+    ├── StatsView.tsx          12-week heatmap, WPM/accuracy trend, deck mastery & ANSI key map
+    ├── ImportExportView.tsx   Deck management, JSON/CSV/Markdown/.apkg import & clipboard export
+    ├── SettingsView.tsx       Language, global hotkey conflict check, audio, cache & reminders
+    └── HintBadge.tsx          Platform-aware compact keycap badge component
+ext/voca-native/               Rust SQLite WAL store, FSRS-5 scheduler, importer & analytics
+assets/                        Application icon, tray icon & 7 pre-decoded WAV sound effects
 ```
 
-## 常用快捷键
+## Keyboard Shortcuts
 
-- 全局唤起 / 收起：macOS `⌘⇧K`、Windows `Alt+Shift+K`（可在设置页自定义）
-- 命令面板：`⌘K` / `Ctrl+K`
-- 置顶钉住 / 自动收起切换：`⌘P` / `Ctrl+P`
-- 发音重播 / 切换英美音：`Tab` / `Shift+Tab`
-- 提示字母 / 跳过 / 清空输入：`⌥H`（或 `⌘/`）/ `⌘Enter` / `⌘Backspace`
-- 收藏生词 / 剪贴板速收：`⌘D` / `⌘⇧V`
-- 视图切换：`⌘1` 练习、`⌘2` 统计、`⌘3` 词书、`⌘,` 设置、`Esc` 返回或收起浮窗
+### Global & Window Navigation
 
-## 开发、测试与打包
+| Action | macOS | Windows / Linux |
+| --- | --- | --- |
+| Toggle Popup Window (customizable) | `⌘⇧K` | `Alt+Shift+K` |
+| Open Command Palette | `⌘K` (or `⌥D`) | `Ctrl+K` (or `Alt+D`) |
+| Toggle Pin / Auto-Hide on Blur | `⌘P` | `Ctrl+P` |
+| Switch to Practice / Stats / Decks / Settings | `⌘1` / `⌘2` / `⌘3` / `⌘4` (or `⌘,`) | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` (or `Ctrl+,`) |
+| Dismiss Overlay / Back to Practice / Hide Popup | `Esc` | `Esc` |
+
+### Practice Stage
+
+| Action | macOS | Windows / Linux |
+| --- | --- | --- |
+| Replay Pronunciation | `Tab` | `Tab` |
+| Toggle US / UK Accent & Speak | `⇧Tab` | `Shift+Tab` |
+| Cycle Practice Mode | `⌥M` | `Alt+M` |
+| Reveal Next Letter Hint | `⌥H` or `⌘/` | `Alt+H` or `Ctrl+/` |
+| Skip & Requeue Word | `⌘↵` | `Ctrl+Enter` |
+| Clear Current Input | `⌘⌫` | `Ctrl+Backspace` |
+| Save / Remove Personal Favorite | `⌘D` | `Ctrl+D` |
+| Edit Current Word Inline (`⌘↵` to save) | `⌘E` | `Ctrl+E` |
+| Capture Word from Clipboard | `⌘⇧V` | `Ctrl+Shift+V` |
+| Override Previous FSRS Rating (when input empty) | `1` Again · `2` Hard · `3` Good · `4` Easy | `1` Again · `2` Hard · `3` Good · `4` Easy |
+
+### Single-Key View Shortcuts (When No Input Is Focused)
+
+- **Any Non-Typing View**: `1`–`4` switch between Practice, Stats, Decks, and Settings.
+- **Stats View**: `O` pop out standalone analytics window, `W` launch 20-word Weakness Drill.
+- **Decks View**: `I` import local file, `X` submit pasted deck, `Q`/`W`/`E`/`R`/`T`/`Y`/`U`/`O` open decks 1–8.
+- **Settings View**: `I` toggle Language (`EN`/`ZH`), `T` cycle Appearance theme, `G` cycle Daily Goal, `L` toggle Mistake Policy, `C` toggle 3-Step Micro-Cycle, `V` toggle Keystroke Audio, `B` cycle Sound Preset, `X` clear Audio Cache, `R` toggle Micro-Review Reminders.
+
+## Development, Testing & Packaging
+
+Use either `make` targets or direct `nsh` CLI commands:
 
 ```sh
-nsh run                       # 启动当前平台原生桌面窗口
-nsh check                     # 检查 Rust native_module 与 TypeScript 类型
-nsh test                      # 运行 Rust 单元测试 + 11 项无头 E2E 测试
-nsh build --release           # 构建发布版 JS/字节码与资源
-nsh package --target macos    # 打包 .nsh/out/Voca.app
+# Run desktop app with hot reload
+make run                      # nsh run
+make dev                      # nsh dev (system native host)
+
+# Type-check TSX and compile-check ext/voca-native
+make check                    # nsh check
+
+# Run Rust unit tests and headless NSH E2E tests
+make test                     # nsh test
+make test-rust                # cargo test --manifest-path ext/voca-native/Cargo.toml
+
+# Build release bundle and package native app
+make build                    # nsh build --release
+make package                  # nsh package --target macos|windows|linux (auto-detected)
+nsh package --target macos    # Produces .nsh/out/Voca.app
+
+# Rust formatting, linting, and cleanup
+make fmt                      # cargo fmt --manifest-path ext/voca-native/Cargo.toml
+make clippy                   # cargo clippy --manifest-path ext/voca-native/Cargo.toml --all-targets
+make clean                    # Remove .nsh output and Rust target artifacts
 ```

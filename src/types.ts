@@ -18,9 +18,12 @@ export type Accent = "us" | "uk";
 
 export type ThemePreference = "system" | "dark" | "light";
 
+export type AppLanguage = "en" | "zh";
+
 export type NewWordStep = "none" | "copy" | "dictation" | "recheck";
 
 export interface VocaSettings {
+  language: AppLanguage;
   theme: ThemePreference;
   pinned: boolean;
   globalShortcut: string;
@@ -53,39 +56,39 @@ export interface ModeMeta {
 export const PRACTICE_MODES: ModeMeta[] = [
   {
     id: "dictation",
-    label: "看义默写",
-    shortLabel: "默写",
-    description: "看中文释义与音标盲拼单词",
+    label: "Dictation",
+    shortLabel: "Dictation",
+    description: "Spell from definition and phonetics",
   },
   {
     id: "listening",
-    label: "听音盲打",
-    shortLabel: "听写",
-    description: "自动朗读发音，隐藏拼写与释义",
+    label: "Listening",
+    shortLabel: "Listen",
+    description: "Auto-play audio with spelling and meaning hidden",
   },
   {
     id: "copy",
-    label: "看词跟打",
-    shortLabel: "跟打",
-    description: "淡色提示目标拼写，建立指法肌肉记忆",
+    label: "Copy Typing",
+    shortLabel: "Copy",
+    description: "Ghost spelling hints to build muscle memory",
   },
   {
     id: "cloze",
-    label: "例句填空",
-    shortLabel: "填空",
-    description: "结合双语例句语境默写挖空词",
+    label: "Cloze",
+    shortLabel: "Cloze",
+    description: "Fill the blank word using sentence context",
   },
   {
     id: "mistake",
-    label: "错词回炉",
-    shortLabel: "错词",
-    description: "高频回炉近期出错或求助过的词条",
+    label: "Mistakes",
+    shortLabel: "Mistakes",
+    description: "Re-practice recently missed or hinted words",
   },
   {
     id: "weakness",
-    label: "弱点特训",
-    shortLabel: "弱点",
-    description: "按慢键与易错组合自动生成 20 词特训",
+    label: "Weakness Drill",
+    shortLabel: "Drill",
+    description: "Targeted 20-word drill for slow and error-prone keys",
   },
 ];
 

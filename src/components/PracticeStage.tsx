@@ -6,6 +6,7 @@ import {
   effect,
   keymap,
   reduceMotion,
+  Scroll,
   signal,
   Text,
   View,
@@ -13,9 +14,9 @@ import {
 } from "nsh";
 import { Button, Input } from "nsh/base";
 import { VocabUtils, type WordCard } from "voca-native";
+import { getLocalizedModeMeta, resolveWordMeaning } from "../i18n";
 import { formatRatingLabel, type VocaStore } from "../store";
 import { getPalette } from "../theme";
-import { getModeMeta } from "../types";
 import { FeedbackCanvas } from "./FeedbackCanvas";
 import { compactKey, HintBadge } from "./HintBadge";
 
@@ -144,6 +145,7 @@ function CharacterSlot(props: CharSlotProps) {
 
 function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
   const spelling = signal(props.card.spelling);
+  const meaningEn = signal(props.card.meaningEn);
   const meaningZh = signal(props.card.meaningZh);
   const phoneticUs = signal(props.card.phoneticUs);
   const pos = signal(props.card.pos);
@@ -151,11 +153,13 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
   const exampleZh = signal(props.card.exampleZh);
 
   const palette = () => getPalette();
+  const msg = () => props.store.messages().practice;
 
   const submitEdit = () =>
     props.store.saveWordEdit({
       wordId: props.card.id,
       spelling: spelling(),
+      meaningEn: meaningEn(),
       meaningZh: meaningZh(),
       phoneticUs: phoneticUs(),
       pos: pos(),
@@ -176,8 +180,8 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
       testID="word-editor-panel"
       style={{
         flex: 1,
-        padding: 18,
-        gap: 10,
+        padding: 14,
+        gap: 8,
         backgroundColor: palette().surfaceElevated,
         borderRadius: 12,
         borderWidth: 1,
@@ -186,7 +190,7 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={{ fontSize: 15, fontWeight: "600", color: palette().textPrimary }}>
-          编辑词条
+          {msg().editorTitle}
         </Text>
         <Button
           onPress={() => props.store.editingWord.set(false)}
@@ -197,121 +201,143 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
             backgroundColor: palette().surfaceMuted,
           }}
         >
-          <Text style={{ fontSize: 12, color: palette().textSecondary }}>取消</Text>
+          <Text style={{ fontSize: 12, color: palette().textSecondary }}>{msg().editorCancel}</Text>
         </Button>
       </View>
 
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <View style={{ flex: 2, gap: 4 }}>
-          <Text style={{ fontSize: 11, color: palette().textMuted }}>拼写</Text>
+      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 8 }}>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 2, gap: 3 }}>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorSpelling}</Text>
+            <Input
+              testID="edit-spelling-input"
+              value={spelling()}
+              onChange={(e) => spelling.set(e.value)}
+              style={{
+                height: 30,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().surface,
+                color: palette().textPrimary,
+                fontSize: 12,
+              }}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorPos}</Text>
+            <Input
+              value={pos()}
+              onChange={(e) => pos.set(e.value)}
+              style={{
+                height: 30,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().surface,
+                color: palette().textPrimary,
+                fontSize: 12,
+              }}
+            />
+          </View>
+          <View style={{ flex: 1.5, gap: 3 }}>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorPhoneticUs}</Text>
+            <Input
+              value={phoneticUs()}
+              onChange={(e) => phoneticUs.set(e.value)}
+              style={{
+                height: 30,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().surface,
+                color: palette().textPrimary,
+                fontSize: 12,
+              }}
+            />
+          </View>
+        </View>
+
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorMeaningEn}</Text>
+            <Input
+              testID="edit-meaning-en-input"
+              value={meaningEn()}
+              onChange={(e) => meaningEn.set(e.value)}
+              style={{
+                height: 30,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().surface,
+                color: palette().textPrimary,
+                fontSize: 12,
+              }}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorMeaningZh}</Text>
+            <Input
+              testID="edit-meaning-input"
+              value={meaningZh()}
+              onChange={(e) => meaningZh.set(e.value)}
+              style={{
+                height: 30,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().surface,
+                color: palette().textPrimary,
+                fontSize: 12,
+              }}
+            />
+          </View>
+        </View>
+
+        <View style={{ gap: 3 }}>
+          <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorExampleEn}</Text>
           <Input
-            testID="edit-spelling-input"
-            value={spelling()}
-            onChange={(e) => spelling.set(e.value)}
+            value={exampleEn()}
+            onChange={(e) => exampleEn.set(e.value)}
             style={{
-              height: 32,
+              height: 30,
               paddingHorizontal: 10,
               borderRadius: 8,
               borderWidth: 1,
               borderColor: palette().border,
               backgroundColor: palette().surface,
               color: palette().textPrimary,
-              fontSize: 13,
+              fontSize: 12,
             }}
           />
         </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={{ fontSize: 11, color: palette().textMuted }}>词性</Text>
+
+        <View style={{ gap: 3 }}>
+          <Text style={{ fontSize: 11, color: palette().textMuted }}>{msg().editorExampleZh}</Text>
           <Input
-            value={pos()}
-            onChange={(e) => pos.set(e.value)}
+            value={exampleZh()}
+            onChange={(e) => exampleZh.set(e.value)}
             style={{
-              height: 32,
+              height: 30,
               paddingHorizontal: 10,
               borderRadius: 8,
               borderWidth: 1,
               borderColor: palette().border,
               backgroundColor: palette().surface,
               color: palette().textPrimary,
-              fontSize: 13,
+              fontSize: 12,
             }}
           />
         </View>
-        <View style={{ flex: 1.5, gap: 4 }}>
-          <Text style={{ fontSize: 11, color: palette().textMuted }}>美式音标</Text>
-          <Input
-            value={phoneticUs()}
-            onChange={(e) => phoneticUs.set(e.value)}
-            style={{
-              height: 32,
-              paddingHorizontal: 10,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surface,
-              color: palette().textPrimary,
-              fontSize: 13,
-            }}
-          />
-        </View>
-      </View>
+      </Scroll>
 
-      <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 11, color: palette().textMuted }}>中文释义</Text>
-        <Input
-          testID="edit-meaning-input"
-          value={meaningZh()}
-          onChange={(e) => meaningZh.set(e.value)}
-          style={{
-            height: 32,
-            paddingHorizontal: 10,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            color: palette().textPrimary,
-            fontSize: 13,
-          }}
-        />
-      </View>
-
-      <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 11, color: palette().textMuted }}>英文例句</Text>
-        <Input
-          value={exampleEn()}
-          onChange={(e) => exampleEn.set(e.value)}
-          style={{
-            height: 32,
-            paddingHorizontal: 10,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            color: palette().textPrimary,
-            fontSize: 13,
-          }}
-        />
-      </View>
-
-      <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 11, color: palette().textMuted }}>例句翻译</Text>
-        <Input
-          value={exampleZh()}
-          onChange={(e) => exampleZh.set(e.value)}
-          style={{
-            height: 32,
-            paddingHorizontal: 10,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            color: palette().textPrimary,
-            fontSize: 13,
-          }}
-        />
-      </View>
-
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 2 }}>
         <Button
           testID="save-word-edit-btn"
           onPress={submitEdit}
@@ -325,7 +351,7 @@ function WordEditorModal(props: { card: WordCard; store: VocaStore }) {
             backgroundColor: palette().accent,
           }}
         >
-          <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>保存修改</Text>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>{msg().editorSave}</Text>
           <HintBadge label={compactKey("mod+enter")} onAccent />
         </Button>
       </View>
@@ -421,19 +447,44 @@ export function PracticeStage(props: PracticeStageProps) {
     return mode === "copy" || step === "copy";
   };
 
+  const isWordCompleted = () => {
+    const card = props.store.currentCard();
+    if (!card) {
+      return false;
+    }
+    return (
+      props.store.typed().toLowerCase() === card.spelling.toLowerCase() &&
+      Object.keys(props.store.mistakeSlots()).length === 0
+    );
+  };
+
+  const lang = () => props.store.language();
+  const msg = () => props.store.messages().practice;
+
+  const displayedExampleEn = () => {
+    const card = props.store.currentCard();
+    if (!card || !card.exampleEn) {
+      return "";
+    }
+    if (showGhostSpelling() || isWordCompleted()) {
+      return card.exampleEn;
+    }
+    return VocabUtils.maskCloze(card.exampleEn, card.spelling);
+  };
+
   const stepBadgeText = () => {
     const step = props.store.effectiveStep();
-    if (step === "copy") return "新词 1/3 · 跟打";
-    if (step === "dictation") return "新词 2/3 · 默写";
-    if (step === "recheck") return "新词 3/3 · 复检";
+    if (step === "copy") return msg().stepCopy;
+    if (step === "dictation") return msg().stepDictation;
+    if (step === "recheck") return msg().stepRecheck;
     return null;
   };
 
   const fsrsLabel = (state: string) => {
-    if (state === "review") return "稳固复习";
-    if (state === "learning") return "学习中";
-    if (state === "relearning") return "重学巩固";
-    return "新词";
+    if (state === "review") return msg().fsrsReview;
+    if (state === "learning") return msg().fsrsLearning;
+    if (state === "relearning") return msg().fsrsRelearning;
+    return msg().fsrsNew;
   };
 
   const palette = () => getPalette();
@@ -454,7 +505,7 @@ export function PracticeStage(props: PracticeStageProps) {
             onPress={() => focusTypingInput()}
             style={{
               flex: 1,
-              paddingHorizontal: 26,
+              paddingHorizontal: 22,
               paddingVertical: 14,
               justifyContent: "space-between",
               overflow: "hidden",
@@ -470,7 +521,7 @@ export function PracticeStage(props: PracticeStageProps) {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Button
                 testID="mode-cycle-btn"
-                accessibilityLabel="切换练习模式"
+                accessibilityLabel={msg().cycleModeA11y}
                 onPress={() => props.store.cyclePracticeMode()}
                 style={{
                   flexDirection: "row",
@@ -485,7 +536,7 @@ export function PracticeStage(props: PracticeStageProps) {
                 }}
               >
                 <Text testID="active-mode-badge" style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
-                  {getModeMeta(props.store.activeMode()).label}
+                  {getLocalizedModeMeta(props.store.activeMode(), lang()).label}
                 </Text>
                 <HintBadge label={compactKey("alt+m")} />
               </Button>
@@ -557,7 +608,7 @@ export function PracticeStage(props: PracticeStageProps) {
 
               <Button
                 testID="speak-btn"
-                accessibilityLabel="播放单词发音"
+                accessibilityLabel={msg().speakA11y}
                 onPress={() => void props.store.speakCurrentWord()}
                 style={{
                   flexDirection: "row",
@@ -572,14 +623,14 @@ export function PracticeStage(props: PracticeStageProps) {
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>
-                  {props.store.settings().accent === "uk" ? "英音" : "美音"}
+                  {props.store.settings().accent === "uk" ? msg().accentUk : msg().accentUs}
                 </Text>
                 <HintBadge label="Tab" />
               </Button>
 
               <Button
                 testID="favorite-btn"
-                accessibilityLabel="收藏生词"
+                accessibilityLabel={msg().favoriteA11y}
                 onPress={() => props.store.toggleFavoriteCurrent()}
                 style={{
                   flexDirection: "row",
@@ -606,14 +657,14 @@ export function PracticeStage(props: PracticeStageProps) {
                       : palette().textSecondary,
                   }}
                 >
-                  {props.store.currentCard()?.isFavorite ? "★ 已收藏" : "☆ 收藏"}
+                  {props.store.currentCard()?.isFavorite ? msg().favorited : msg().favorite}
                 </Text>
                 <HintBadge label={compactKey("mod+d")} />
               </Button>
 
               <Button
                 testID="edit-word-btn"
-                accessibilityLabel="编辑词条"
+                accessibilityLabel={msg().editWordA11y}
                 onPress={() => props.store.editingWord.set(true)}
                 style={{
                   flexDirection: "row",
@@ -627,7 +678,7 @@ export function PracticeStage(props: PracticeStageProps) {
                   borderColor: palette().border,
                 }}
               >
-                <Text style={{ fontSize: 11, color: palette().textSecondary }}>编辑</Text>
+                <Text style={{ fontSize: 11, color: palette().textSecondary }}>{msg().edit}</Text>
                 <HintBadge label={compactKey("mod+e")} />
               </Button>
             </View>
@@ -643,12 +694,15 @@ export function PracticeStage(props: PracticeStageProps) {
                     testID="listening-prompt"
                     style={{ fontSize: 16, fontWeight: "600", color: palette().accent }}
                   >
-                    听音盲打 · 按 Tab 重播发音
+                    {msg().listeningPrompt}
                   </Text>
                   <Text style={{ fontSize: 12, color: palette().textMuted }}>
                     {props.store.hintUsed()
-                      ? `${props.store.currentCard()!.pos} ${props.store.currentCard()!.meaningZh}`
-                      : `共 ${props.store.currentCard()!.spelling.length} 个字母（按 Alt+H 获取提示）`}
+                      ? `${props.store.currentCard()!.pos} ${resolveWordMeaning(props.store.currentCard()!, lang())}`
+                      : msg().listeningSub(
+                          props.store.currentCard()!.spelling.length,
+                          compactKey("alt+h"),
+                        )}
                   </Text>
                 </View>
               ) : props.store.activeMode() === "cloze" ? (
@@ -662,21 +716,36 @@ export function PracticeStage(props: PracticeStageProps) {
                       textAlign: "center",
                     }}
                   >
-                    {VocabUtils.maskCloze(
-                      props.store.currentCard()!.exampleEn,
-                      props.store.currentCard()!.spelling,
-                    )}
+                    {isWordCompleted()
+                      ? props.store.currentCard()!.exampleEn
+                      : VocabUtils.maskCloze(
+                          props.store.currentCard()!.exampleEn,
+                          props.store.currentCard()!.spelling,
+                        )}
                   </Text>
-                  <Text style={{ fontSize: 12, color: palette().textSecondary, textAlign: "center" }}>
-                    {props.store.currentCard()!.exampleZh || props.store.currentCard()!.meaningZh}
-                  </Text>
+                  {lang() === "zh" && props.store.currentCard()!.exampleZh ? (
+                    <Text
+                      testID="cloze-translation"
+                      style={{ fontSize: 12, color: palette().textSecondary, textAlign: "center" }}
+                    >
+                      {props.store.currentCard()!.exampleZh}
+                    </Text>
+                  ) : null}
                   <Text style={{ fontSize: 11, color: palette().textMuted }}>
-                    {props.store.currentCard()!.pos} · {props.store.currentCard()!.meaningZh}
+                    {props.store.currentCard()!.pos} · {resolveWordMeaning(props.store.currentCard()!, lang())}
                   </Text>
                 </View>
               ) : (
-                <View style={{ alignItems: "center", gap: 6 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ alignItems: "center", gap: 6, maxWidth: 600, paddingHorizontal: 8 }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      maxWidth: 590,
+                    }}
+                  >
                     {props.store.currentCard()!.pos ? (
                       <Text
                         style={{
@@ -691,13 +760,17 @@ export function PracticeStage(props: PracticeStageProps) {
                     <Text
                       testID="word-meaning"
                       style={{
-                        fontSize: 20,
+                        fontSize:
+                          resolveWordMeaning(props.store.currentCard()!, lang()).length > 34
+                            ? 17
+                            : 20,
                         fontWeight: "700",
                         color: palette().textPrimary,
                         textAlign: "center",
+                        flexShrink: 1,
                       }}
                     >
-                      {props.store.currentCard()!.meaningZh}
+                      {resolveWordMeaning(props.store.currentCard()!, lang())}
                     </Text>
                   </View>
                   {props.store.settings().showPhonetic ? (
@@ -780,9 +853,9 @@ export function PracticeStage(props: PracticeStageProps) {
                     inputRef = node;
                   }}
                   testID="typing-input"
-                  accessibilityLabel="单词默写输入框"
+                  accessibilityLabel={msg().typingInputA11y}
                   value={props.store.inputValue()}
-                  placeholder="直接键入英文字母开始默写…"
+                  placeholder={msg().typingPlaceholder}
                   autoFocus
                   caret={false}
                   autoCorrect={false}
@@ -802,7 +875,7 @@ export function PracticeStage(props: PracticeStageProps) {
               </View>
 
               {/* IME guard capsule / Wrong key notice / Example sentence */}
-              <View style={{ minHeight: 28, alignItems: "center", justifyContent: "center" }}>
+              <View style={{ minHeight: 30, alignItems: "center", justifyContent: "center", gap: 2 }}>
                 {props.store.imeWarning() || props.store.composing() ? (
                   <View
                     testID="ime-warning-capsule"
@@ -817,8 +890,8 @@ export function PracticeStage(props: PracticeStageProps) {
                   >
                     <Text style={{ fontSize: 12, fontWeight: "600", color: palette().amber }}>
                       {props.store.composingText()
-                        ? `检测到中文输入法（${props.store.composingText()}），请切换英文继续`
-                        : "检测到中文输入法，请切换英文继续"}
+                        ? msg().imeWarningWithText(props.store.composingText())
+                        : msg().imeWarning}
                     </Text>
                   </View>
                 ) : props.store.lastWrongChar() ? (
@@ -832,23 +905,37 @@ export function PracticeStage(props: PracticeStageProps) {
                     }}
                   >
                     <Text style={{ fontSize: 12, fontWeight: "600", color: palette().danger }}>
-                      误按键：{props.store.lastWrongChar()}
+                      {msg().wrongKey(props.store.lastWrongChar()!)}
                     </Text>
                   </View>
                 ) : props.store.settings().showExample &&
                   props.store.activeMode() !== "listening" &&
                   props.store.activeMode() !== "cloze" &&
                   props.store.currentCard()!.exampleEn ? (
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      color: palette().textMuted,
-                      textAlign: "center",
-                      paddingHorizontal: 12,
-                    }}
-                  >
-                    {props.store.currentCard()!.exampleEn}
-                  </Text>
+                  <View style={{ alignItems: "center", gap: 2, paddingHorizontal: 12 }}>
+                    <Text
+                      testID="example-sentence"
+                      style={{
+                        fontSize: 12,
+                        color: palette().textMuted,
+                        textAlign: "center",
+                      }}
+                    >
+                      {displayedExampleEn()}
+                    </Text>
+                    {lang() === "zh" && props.store.currentCard()!.exampleZh ? (
+                      <Text
+                        testID="example-translation"
+                        style={{
+                          fontSize: 11,
+                          color: palette().textMuted,
+                          textAlign: "center",
+                        }}
+                      >
+                        {props.store.currentCard()!.exampleZh}
+                      </Text>
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
             </View>
@@ -856,8 +943,8 @@ export function PracticeStage(props: PracticeStageProps) {
             <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
               <Text style={{ fontSize: 16, fontWeight: "600", color: palette().textPrimary }}>
                 {props.store.activeMode() === "mistake"
-                  ? "太棒了，当前暂无错词待回炉"
-                  : "当前词书暂无可练习词条"}
+                  ? msg().emptyMistakes
+                  : msg().emptyDeck}
               </Text>
               <Button
                 onPress={() => props.store.switchMode("dictation")}
@@ -869,7 +956,7 @@ export function PracticeStage(props: PracticeStageProps) {
                 }}
               >
                 <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>
-                  返回看义默写
+                  {msg().backToDictation}
                 </Text>
               </Button>
             </View>
@@ -890,7 +977,10 @@ export function PracticeStage(props: PracticeStageProps) {
             {props.store.lastReview() ? (
               <View testID="fsrs-override-bar" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>
-                  上词「{props.store.lastReview()!.spelling}」· {formatRatingLabel(props.store.lastReview()!.ratingLabel)}
+                  {msg().lastReviewPrefix(
+                    props.store.lastReview()!.spelling,
+                    formatRatingLabel(props.store.lastReview()!.ratingLabel, lang()),
+                  )}
                 </Text>
                 {[1, 2, 3, 4].map((code) => (
                   <Button
@@ -928,7 +1018,10 @@ export function PracticeStage(props: PracticeStageProps) {
               </View>
             ) : (
               <Text style={{ fontSize: 11, color: palette().textMuted }}>
-                队列剩余 {props.store.queue().length} 词 · 7日均速 {Math.round(props.store.session().avgWpm7d)} WPM
+                {msg().queueStatus(
+                  props.store.queue().length,
+                  Math.round(props.store.session().avgWpm7d),
+                )}
               </Text>
             )}
 
@@ -948,7 +1041,7 @@ export function PracticeStage(props: PracticeStageProps) {
                   borderColor: palette().border,
                 }}
               >
-                <Text style={{ fontSize: 11, color: palette().textSecondary }}>提示字母</Text>
+                <Text style={{ fontSize: 11, color: palette().textSecondary }}>{msg().hintBtn}</Text>
                 <HintBadge label={compactKey("alt+h")} />
               </Button>
               <Button
@@ -966,7 +1059,7 @@ export function PracticeStage(props: PracticeStageProps) {
                   borderColor: palette().border,
                 }}
               >
-                <Text style={{ fontSize: 11, color: palette().textSecondary }}>跳过重练</Text>
+                <Text style={{ fontSize: 11, color: palette().textSecondary }}>{msg().skipBtn}</Text>
                 <HintBadge label={compactKey("mod+enter")} />
               </Button>
             </View>

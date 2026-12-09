@@ -21,6 +21,10 @@ const MS_PER_DAY: i64 = 86_400_000;
 const DEFAULT_DECK_ID: &str = "programming";
 const DEFAULT_MODE: &str = "dictation";
 const DEFAULT_DAILY_GOAL: u32 = 20;
+const WORD_CARD_COLUMNS: &str =
+    "w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh, w.meaning_en,
+     w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
+     c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty";
 
 pub fn now_unix_ms() -> i64 {
     SystemTime::now()
@@ -110,6 +114,25 @@ impl VocabDb {
         Ok(instance)
     }
 
+    fn table_has_column(&self, table: &str, column: &str) -> Result<bool, String> {
+        let pragma = format!("PRAGMA table_info({table})");
+        let mut stmt = self
+            .conn
+            .prepare(&pragma)
+            .map_err(|err| format!("Failed to inspect table {table}: {err}"))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|err| format!("Failed to read table_info for {table}: {err}"))?;
+        for row in rows {
+            if let Ok(name) = row {
+                if name.eq_ignore_ascii_case(column) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     fn migrate(&self) -> Result<(), String> {
         self.conn
             .execute_batch(
@@ -130,6 +153,7 @@ impl VocabDb {
                     phonetic_us TEXT NOT NULL DEFAULT '',
                     phonetic_uk TEXT NOT NULL DEFAULT '',
                     meaning_zh TEXT NOT NULL DEFAULT '',
+                    meaning_en TEXT NOT NULL DEFAULT '',
                     pos TEXT NOT NULL DEFAULT '',
                     example_en TEXT NOT NULL DEFAULT '',
                     example_zh TEXT NOT NULL DEFAULT '',
@@ -188,6 +212,14 @@ impl VocabDb {
                 ",
             )
             .map_err(|err| format!("Failed to run database migrations: {err}"))?;
+        if !self.table_has_column("words", "meaning_en")? {
+            self.conn
+                .execute(
+                    "ALTER TABLE words ADD COLUMN meaning_en TEXT NOT NULL DEFAULT ''",
+                    [],
+                )
+                .map_err(|err| format!("Failed to add meaning_en column: {err}"))?;
+        }
         Ok(())
     }
 
@@ -212,9 +244,9 @@ impl VocabDb {
                 let uk_url = audio_url(seed.spelling, "uk");
                 tx.execute(
                     "INSERT OR IGNORE INTO words (
-                        id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, pos,
+                        id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
                         example_en, example_zh, audio_us_url, audio_uk_url
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         word_id,
                         deck.id,
@@ -222,6 +254,7 @@ impl VocabDb {
                         seed.phonetic_us,
                         seed.phonetic_uk,
                         seed.meaning_zh,
+                        seed.meaning_en,
                         seed.pos,
                         seed.example_en,
                         seed.example_zh,
@@ -230,6 +263,12 @@ impl VocabDb {
                     ],
                 )
                 .map_err(|err| format!("Failed to seed word {}: {err}", seed.spelling))?;
+
+                tx.execute(
+                    "UPDATE words SET meaning_en = ?2 WHERE id = ?1 AND trim(meaning_en) = ''",
+                    params![word_id, seed.meaning_en],
+                )
+                .map_err(|err| format!("Failed to backfill meaning_en for {}: {err}", seed.spelling))?;
 
                 tx.execute(
                     "INSERT OR IGNORE INTO fsrs_cards (word_id) VALUES (?1)",
@@ -517,30 +556,32 @@ impl VocabDb {
             phonetic_us: row.get(3)?,
             phonetic_uk: row.get(4)?,
             meaning_zh: row.get(5)?,
-            pos: row.get(6)?,
-            example_en: row.get(7)?,
-            example_zh: row.get(8)?,
-            audio_us_url: row.get(9)?,
-            audio_uk_url: row.get(10)?,
-            is_favorite: row.get::<_, i64>(11)? != 0,
-            fsrs_state: row.get(12)?,
-            reps: row.get::<_, i64>(13)? as u32,
-            lapses: row.get::<_, i64>(14)? as u32,
-            due_at: row.get(15)?,
-            stability: row.get(16)?,
-            difficulty: row.get(17)?,
+            meaning_en: row.get(6)?,
+            pos: row.get(7)?,
+            example_en: row.get(8)?,
+            example_zh: row.get(9)?,
+            audio_us_url: row.get(10)?,
+            audio_uk_url: row.get(11)?,
+            is_favorite: row.get::<_, i64>(12)? != 0,
+            fsrs_state: row.get(13)?,
+            reps: row.get::<_, i64>(14)? as u32,
+            lapses: row.get::<_, i64>(15)? as u32,
+            due_at: row.get(16)?,
+            stability: row.get(17)?,
+            difficulty: row.get(18)?,
         })
     }
 
     pub fn get_word(&self, word_id: &str) -> Result<Option<WordCard>, String> {
+        let sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id
+             WHERE w.id = ?1"
+        );
         self.conn
             .query_row(
-                "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                        w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                        c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                 FROM words w
-                 JOIN fsrs_cards c ON c.word_id = w.id
-                 WHERE w.id = ?1",
+                &sql,
                 params![word_id],
                 Self::map_word_row,
             )
@@ -562,17 +603,16 @@ impl VocabDb {
 
         let mut due_cards = Vec::new();
         {
+            let sql = format!(
+                "SELECT {WORD_CARD_COLUMNS}
+                 FROM words w
+                 JOIN fsrs_cards c ON c.word_id = w.id
+                 WHERE w.deck_id = ?1 AND c.state != 'new' AND c.due_at <= ?2
+                 ORDER BY c.due_at ASC, w.rowid ASC"
+            );
             let mut stmt = self
                 .conn
-                .prepare(
-                    "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                            w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                            c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                     FROM words w
-                     JOIN fsrs_cards c ON c.word_id = w.id
-                     WHERE w.deck_id = ?1 AND c.state != 'new' AND c.due_at <= ?2
-                     ORDER BY c.due_at ASC, w.rowid ASC",
-                )
+                .prepare(&sql)
                 .map_err(|err| format!("Failed to query due queue: {err}"))?;
             let rows = stmt
                 .query_map(params![deck_id, now], Self::map_word_row)
@@ -584,17 +624,16 @@ impl VocabDb {
 
         let mut new_cards = Vec::new();
         {
+            let sql = format!(
+                "SELECT {WORD_CARD_COLUMNS}
+                 FROM words w
+                 JOIN fsrs_cards c ON c.word_id = w.id
+                 WHERE w.deck_id = ?1 AND c.state = 'new'
+                 ORDER BY w.rowid ASC"
+            );
             let mut stmt = self
                 .conn
-                .prepare(
-                    "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                            w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                            c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                     FROM words w
-                     JOIN fsrs_cards c ON c.word_id = w.id
-                     WHERE w.deck_id = ?1 AND c.state = 'new'
-                     ORDER BY w.rowid ASC",
-                )
+                .prepare(&sql)
                 .map_err(|err| format!("Failed to query new queue: {err}"))?;
             let rows = stmt
                 .query_map(params![deck_id], Self::map_word_row)
@@ -606,17 +645,16 @@ impl VocabDb {
 
         let mut future_cards = Vec::new();
         {
+            let sql = format!(
+                "SELECT {WORD_CARD_COLUMNS}
+                 FROM words w
+                 JOIN fsrs_cards c ON c.word_id = w.id
+                 WHERE w.deck_id = ?1 AND c.state != 'new' AND c.due_at > ?2
+                 ORDER BY c.due_at ASC, w.rowid ASC"
+            );
             let mut stmt = self
                 .conn
-                .prepare(
-                    "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                            w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                            c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                     FROM words w
-                     JOIN fsrs_cards c ON c.word_id = w.id
-                     WHERE w.deck_id = ?1 AND c.state != 'new' AND c.due_at > ?2
-                     ORDER BY c.due_at ASC, w.rowid ASC",
-                )
+                .prepare(&sql)
                 .map_err(|err| format!("Failed to query future queue: {err}"))?;
             let rows = stmt
                 .query_map(params![deck_id, now], Self::map_word_row)
@@ -679,30 +717,29 @@ impl VocabDb {
     }
 
     fn get_mistake_queue(&self, deck_id: &str, cap: usize) -> Result<Vec<WordCard>, String> {
+        let sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id
+             LEFT JOIN (
+                 SELECT word_id,
+                        SUM(mistake_count) AS total_mistakes,
+                        SUM(hint_used) AS total_hints,
+                        MAX(reviewed_at) AS last_at,
+                        MIN(rating) AS worst_rating
+                 FROM review_logs
+                 GROUP BY word_id
+             ) r ON r.word_id = w.id
+             WHERE (c.lapses > 0 OR COALESCE(r.total_mistakes, 0) > 0 OR COALESCE(r.total_hints, 0) > 0 OR COALESCE(r.worst_rating, 3) <= 2)
+             ORDER BY CASE WHEN w.deck_id = ?1 THEN 0 ELSE 1 END,
+                      c.lapses DESC,
+                      COALESCE(r.total_mistakes, 0) DESC,
+                      COALESCE(r.last_at, 0) DESC
+             LIMIT ?2"
+        );
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                        w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                        c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                 FROM words w
-                 JOIN fsrs_cards c ON c.word_id = w.id
-                 LEFT JOIN (
-                     SELECT word_id,
-                            SUM(mistake_count) AS total_mistakes,
-                            SUM(hint_used) AS total_hints,
-                            MAX(reviewed_at) AS last_at,
-                            MIN(rating) AS worst_rating
-                     FROM review_logs
-                     GROUP BY word_id
-                 ) r ON r.word_id = w.id
-                 WHERE (c.lapses > 0 OR COALESCE(r.total_mistakes, 0) > 0 OR COALESCE(r.total_hints, 0) > 0 OR COALESCE(r.worst_rating, 3) <= 2)
-                 ORDER BY CASE WHEN w.deck_id = ?1 THEN 0 ELSE 1 END,
-                          c.lapses DESC,
-                          COALESCE(r.total_mistakes, 0) DESC,
-                          COALESCE(r.last_at, 0) DESC
-                 LIMIT ?2",
-            )
+            .prepare(&sql)
             .map_err(|err| format!("Failed to query mistake queue: {err}"))?;
 
         let rows = stmt
@@ -734,15 +771,14 @@ impl VocabDb {
             );
         }
 
+        let drill_sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id"
+        );
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                        w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                        c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                 FROM words w
-                 JOIN fsrs_cards c ON c.word_id = w.id",
-            )
+            .prepare(&drill_sql)
             .map_err(|err| format!("Failed to query words for weakness drill: {err}"))?;
         let rows = stmt
             .query_map([], Self::map_word_row)
@@ -1048,15 +1084,16 @@ impl VocabDb {
         if next_fav {
             tx.execute(
                 "INSERT OR IGNORE INTO words (
-                    id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, pos,
+                    id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
                     example_en, example_zh, audio_us_url, audio_uk_url, is_favorite
-                ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
+                ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
                 params![
                     personal_word_id,
                     word.spelling,
                     word.phonetic_us,
                     word.phonetic_uk,
                     word.meaning_zh,
+                    word.meaning_en,
                     word.pos,
                     word.example_en,
                     word.example_zh,
@@ -1095,25 +1132,48 @@ impl VocabDb {
         }
         let us_url = audio_url(&cleaned, "us");
         let uk_url = audio_url(&cleaned, "uk");
-        self.conn
-            .execute(
-                "UPDATE words
-                 SET spelling = ?2, meaning_zh = ?3, phonetic_us = ?4, phonetic_uk = ?4,
-                     pos = ?5, example_en = ?6, example_zh = ?7, audio_us_url = ?8, audio_uk_url = ?9
-                 WHERE id = ?1",
-                params![
-                    edit.word_id,
-                    cleaned,
-                    edit.meaning_zh.trim(),
-                    edit.phonetic_us.trim(),
-                    edit.pos.trim(),
-                    edit.example_en.trim(),
-                    edit.example_zh.trim(),
-                    us_url,
-                    uk_url
-                ],
-            )
-            .map_err(|err| format!("Failed to update word: {err}"))?;
+        if let Some(meaning_en) = &edit.meaning_en {
+            self.conn
+                .execute(
+                    "UPDATE words
+                     SET spelling = ?2, meaning_zh = ?3, meaning_en = ?4, phonetic_us = ?5, phonetic_uk = ?5,
+                         pos = ?6, example_en = ?7, example_zh = ?8, audio_us_url = ?9, audio_uk_url = ?10
+                     WHERE id = ?1",
+                    params![
+                        edit.word_id,
+                        cleaned,
+                        edit.meaning_zh.trim(),
+                        meaning_en.trim(),
+                        edit.phonetic_us.trim(),
+                        edit.pos.trim(),
+                        edit.example_en.trim(),
+                        edit.example_zh.trim(),
+                        us_url,
+                        uk_url
+                    ],
+                )
+                .map_err(|err| format!("Failed to update word: {err}"))?;
+        } else {
+            self.conn
+                .execute(
+                    "UPDATE words
+                     SET spelling = ?2, meaning_zh = ?3, phonetic_us = ?4, phonetic_uk = ?4,
+                         pos = ?5, example_en = ?6, example_zh = ?7, audio_us_url = ?8, audio_uk_url = ?9
+                     WHERE id = ?1",
+                    params![
+                        edit.word_id,
+                        cleaned,
+                        edit.meaning_zh.trim(),
+                        edit.phonetic_us.trim(),
+                        edit.pos.trim(),
+                        edit.example_en.trim(),
+                        edit.example_zh.trim(),
+                        us_url,
+                        uk_url
+                    ],
+                )
+                .map_err(|err| format!("Failed to update word: {err}"))?;
+        }
         self.get_word(&edit.word_id)?
             .ok_or_else(|| format!("Word not found after update: {}", edit.word_id))
     }
@@ -1129,34 +1189,37 @@ impl VocabDb {
                 deck_id: existing.deck_id,
                 spelling: existing.spelling,
                 meaning_zh: existing.meaning_zh,
+                meaning_en: existing.meaning_en,
                 phonetic_us: existing.phonetic_us,
                 matched_builtin: true,
                 already_existed: true,
             });
         }
 
+        let find_sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id
+             WHERE lower(w.spelling) = ?1
+             LIMIT 1"
+        );
         let existing_anywhere: Option<WordCard> = self
             .conn
             .query_row(
-                "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                        w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                        c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                 FROM words w
-                 JOIN fsrs_cards c ON c.word_id = w.id
-                 WHERE lower(w.spelling) = ?1
-                 LIMIT 1",
+                &find_sql,
                 params![spelling],
                 Self::map_word_row,
             )
             .optional()
             .map_err(|err| format!("Failed to search existing words: {err}"))?;
 
-        let (phonetic_us, phonetic_uk, meaning_zh, pos, example_en, example_zh, matched_builtin) =
+        let (phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos, example_en, example_zh, matched_builtin) =
             if let Some(found) = existing_anywhere {
                 (
                     found.phonetic_us,
                     found.phonetic_uk,
                     found.meaning_zh,
+                    found.meaning_en,
                     found.pos,
                     found.example_en,
                     found.example_zh,
@@ -1167,6 +1230,7 @@ impl VocabDb {
                     seed.phonetic_us.to_owned(),
                     seed.phonetic_uk.to_owned(),
                     seed.meaning_zh.to_owned(),
+                    seed.meaning_en.to_owned(),
                     seed.pos.to_owned(),
                     seed.example_en.to_owned(),
                     seed.example_zh.to_owned(),
@@ -1176,7 +1240,8 @@ impl VocabDb {
                 (
                     String::new(),
                     String::new(),
-                    "来自剪贴板的生词（可按 ⌘K 编辑释义）".to_owned(),
+                    "来自剪贴板的生词（可按 ⌘E 编辑释义）".to_owned(),
+                    "Captured from clipboard (press Edit to add definition)".to_owned(),
                     "vocab.".to_owned(),
                     format!("Practice typing {spelling} from your reading notes."),
                     format!("结合阅读笔记强化练习单词 {spelling}。"),
@@ -1193,15 +1258,16 @@ impl VocabDb {
             .map_err(|err| format!("Failed to begin clipboard capture transaction: {err}"))?;
         tx.execute(
             "INSERT OR IGNORE INTO words (
-                id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, pos,
+                id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
                 example_en, example_zh, audio_us_url, audio_uk_url, is_favorite
-            ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
+            ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
             params![
                 personal_word_id,
                 spelling,
                 phonetic_us,
                 phonetic_uk,
                 meaning_zh,
+                meaning_en,
                 pos,
                 example_en,
                 example_zh,
@@ -1228,6 +1294,7 @@ impl VocabDb {
             deck_id: "personal".to_owned(),
             spelling,
             meaning_zh,
+            meaning_en,
             phonetic_us,
             matched_builtin,
             already_existed: false,
@@ -1241,10 +1308,10 @@ impl VocabDb {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT w.id, w.deck_id, d.name, w.spelling, w.meaning_zh, w.phonetic_us, w.pos
+                "SELECT w.id, w.deck_id, d.name, w.spelling, w.meaning_zh, w.meaning_en, w.phonetic_us, w.pos
                  FROM words w
                  JOIN decks d ON d.id = w.deck_id
-                 WHERE (?1 = '' OR lower(w.spelling) LIKE lower(?2) OR w.meaning_zh LIKE ?2)
+                 WHERE (?1 = '' OR lower(w.spelling) LIKE lower(?2) OR w.meaning_zh LIKE ?2 OR lower(w.meaning_en) LIKE lower(?2))
                  ORDER BY CASE WHEN lower(w.spelling) LIKE lower(?3) THEN 0 ELSE 1 END, w.spelling ASC
                  LIMIT ?4",
             )
@@ -1258,8 +1325,9 @@ impl VocabDb {
                     deck_name: row.get(2)?,
                     spelling: row.get(3)?,
                     meaning_zh: row.get(4)?,
-                    phonetic_us: row.get(5)?,
-                    pos: row.get(6)?,
+                    meaning_en: row.get(5)?,
+                    phonetic_us: row.get(6)?,
+                    pos: row.get(7)?,
                 })
             })
             .map_err(|err| format!("Failed to map word search results: {err}"))?;
@@ -1278,7 +1346,7 @@ impl VocabDb {
     ) -> Result<ImportOutcome, String> {
         let trimmed_name = deck_name.trim();
         let final_name = if trimmed_name.is_empty() {
-            "导入词书"
+            "Imported Deck"
         } else {
             trimmed_name
         };
@@ -1311,9 +1379,9 @@ impl VocabDb {
             let inserted = tx
                 .execute(
                     "INSERT OR IGNORE INTO words (
-                        id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, pos,
+                        id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
                         example_en, example_zh, audio_us_url, audio_uk_url
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         word_id,
                         deck_id,
@@ -1321,6 +1389,7 @@ impl VocabDb {
                         item.phonetic_us,
                         item.phonetic_uk,
                         item.meaning_zh,
+                        item.meaning_en,
                         item.pos,
                         item.example_en,
                         item.example_zh,
@@ -1398,17 +1467,16 @@ impl VocabDb {
             .query_row("SELECT name FROM decks WHERE id = ?1", params![deck_id], |row| row.get(0))
             .map_err(|err| format!("Deck not found ({deck_id}): {err}"))?;
 
+        let export_sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id
+             WHERE w.deck_id = ?1
+             ORDER BY w.rowid ASC"
+        );
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT w.id, w.deck_id, w.spelling, w.phonetic_us, w.phonetic_uk, w.meaning_zh,
-                        w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url, w.is_favorite,
-                        c.state, c.reps, c.lapses, c.due_at, c.stability, c.difficulty
-                 FROM words w
-                 JOIN fsrs_cards c ON c.word_id = w.id
-                 WHERE w.deck_id = ?1
-                 ORDER BY w.rowid ASC",
-            )
+            .prepare(&export_sql)
             .map_err(|err| format!("Failed to query deck words for export: {err}"))?;
         let rows = stmt
             .query_map(params![deck_id], Self::map_word_row)
@@ -1972,5 +2040,91 @@ mod tests {
 
         let drill = db.generate_weakness_drill(20).unwrap();
         assert_eq!(drill.len(), 20);
+    }
+
+    #[test]
+    fn builtin_words_have_non_spoiling_english_meanings_and_legacy_db_migrates() {
+        let total_builtin: usize = BUILTIN_DECKS.iter().map(|deck| deck.words.len()).sum();
+        assert_eq!(total_builtin, 60);
+        for deck in BUILTIN_DECKS {
+            for word in deck.words {
+                assert!(!word.meaning_en.trim().is_empty(), "missing meaning_en for {}", word.spelling);
+                assert!(
+                    !word.meaning_en.to_ascii_lowercase().contains(&word.spelling.to_ascii_lowercase()),
+                    "meaning_en spoils target word {}: {}",
+                    word.spelling,
+                    word.meaning_en
+                );
+            }
+        }
+
+        let stamp = now_unix_ms();
+        let temp_dir = std::env::temp_dir().join(format!("voca_db_legacy_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_file = temp_dir.join("legacy.db");
+        {
+            let conn = Connection::open(&db_file).unwrap();
+            conn.execute_batch(
+                "
+                CREATE TABLE decks (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'builtin',
+                    language TEXT NOT NULL DEFAULT 'en',
+                    word_count INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE TABLE words (
+                    id TEXT PRIMARY KEY,
+                    deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+                    spelling TEXT NOT NULL,
+                    phonetic_us TEXT NOT NULL DEFAULT '',
+                    phonetic_uk TEXT NOT NULL DEFAULT '',
+                    meaning_zh TEXT NOT NULL DEFAULT '',
+                    pos TEXT NOT NULL DEFAULT '',
+                    example_en TEXT NOT NULL DEFAULT '',
+                    example_zh TEXT NOT NULL DEFAULT '',
+                    audio_us_url TEXT NOT NULL DEFAULT '',
+                    audio_uk_url TEXT NOT NULL DEFAULT '',
+                    is_favorite INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE(deck_id, spelling)
+                );
+                CREATE TABLE fsrs_cards (
+                    word_id TEXT PRIMARY KEY REFERENCES words(id) ON DELETE CASCADE,
+                    state TEXT NOT NULL DEFAULT 'new',
+                    stability REAL NOT NULL DEFAULT 0.0,
+                    difficulty REAL NOT NULL DEFAULT 0.0,
+                    elapsed_days REAL NOT NULL DEFAULT 0.0,
+                    scheduled_days REAL NOT NULL DEFAULT 0.0,
+                    reps INTEGER NOT NULL DEFAULT 0,
+                    lapses INTEGER NOT NULL DEFAULT 0,
+                    due_at INTEGER NOT NULL DEFAULT 0,
+                    last_review_at INTEGER NOT NULL DEFAULT 0
+                );
+                INSERT INTO decks (id, name, source, language, word_count, created_at)
+                VALUES ('programming', '编程高频词', 'builtin', 'en', 1, 1000);
+                INSERT INTO words (id, deck_id, spelling, meaning_zh, pos)
+                VALUES ('programming:algorithm', 'programming', 'algorithm', '算法；计算规则', 'n.');
+                INSERT INTO fsrs_cards (word_id, state, stability, reps)
+                VALUES ('programming:algorithm', 'review', 5.5, 3);
+                ",
+            )
+            .unwrap();
+        }
+
+        let db = VocabDb::open(Some(&db_file)).unwrap();
+        let migrated = db.get_word("programming:algorithm").unwrap().unwrap();
+        assert_eq!(migrated.meaning_en, "step-by-step procedure for solving a problem");
+        assert_eq!(migrated.reps, 3);
+        assert_eq!(migrated.fsrs_state, "review");
+
+        let hits = db.search_words("step-by-step", 10).unwrap();
+        assert!(hits.iter().any(|hit| hit.spelling == "algorithm"));
+
+        let csv = db.export_deck("programming", "csv").unwrap();
+        assert!(csv.content.starts_with("spelling,meaning_en,meaning_zh,"));
+        assert!(csv.content.contains("step-by-step procedure for solving a problem"));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

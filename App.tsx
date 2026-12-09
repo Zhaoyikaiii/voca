@@ -27,6 +27,7 @@ import { ImportExportView } from "./src/components/ImportExportView";
 import { PracticeStage } from "./src/components/PracticeStage";
 import { SettingsView } from "./src/components/SettingsView";
 import { StatsView } from "./src/components/StatsView";
+import { localizeDeckName } from "./src/i18n";
 import { createVocaStore, type VocaStore } from "./src/store";
 import { getPalette } from "./src/theme";
 import type { AppView } from "./src/types";
@@ -110,6 +111,7 @@ interface MainContentProps {
 
 function MainContent(props: MainContentProps) {
   const palette = () => getPalette();
+  const msg = () => props.store.messages();
 
   const unbindAll = [
     safeBindKey(
@@ -278,6 +280,7 @@ function MainContent(props: MainContentProps) {
         bindings[DECK_HINT_KEYS[idx]] = () => props.store.switchDeck(deck.id);
       });
     } else if (view === "settings") {
+      bindings.i = () => props.store.toggleLanguage();
       bindings.t = () => {
         const order = ["dark", "system", "light"] as const;
         const cur = props.store.settings().theme;
@@ -333,11 +336,11 @@ function MainContent(props: MainContentProps) {
     return Math.min(100, Math.round((sess.todayCompleted / goal) * 100));
   };
 
-  const navItems: { id: AppView; label: string; keystroke: string }[] = [
-    { id: "practice", label: "练习", keystroke: "mod+1" },
-    { id: "stats", label: "统计", keystroke: "mod+2" },
-    { id: "decks", label: "词书", keystroke: "mod+3" },
-    { id: "settings", label: "设置", keystroke: "mod+4" },
+  const navItems = (): { id: AppView; label: string; keystroke: string }[] => [
+    { id: "practice", label: msg().nav.practice, keystroke: "mod+1" },
+    { id: "stats", label: msg().nav.stats, keystroke: "mod+2" },
+    { id: "decks", label: msg().nav.decks, keystroke: "mod+3" },
+    { id: "settings", label: msg().nav.settings, keystroke: "mod+4" },
   ];
 
   const isWindows = platform.os === "windows";
@@ -359,20 +362,21 @@ function MainContent(props: MainContentProps) {
         desktop={{ windowDrag: true }}
         style={{
           height: 46,
-          paddingHorizontal: 16,
+          paddingHorizontal: 12,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
           backgroundColor: palette().headerBg,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
           <View
             style={{
-              width: 10,
-              height: 10,
+              width: 9,
+              height: 9,
               borderRadius: 2.5,
               backgroundColor: palette().accent,
               transform: [{ rotate: "45deg" }],
@@ -384,20 +388,32 @@ function MainContent(props: MainContentProps) {
           <Text style={{ fontSize: 12, color: palette().textMuted }}>/</Text>
           <Button
             testID="deck-switcher-trigger"
+            accessibilityLabel={msg().header.deckSwitcherA11y}
             onPress={() => props.store.openPalette()}
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 5,
-              paddingHorizontal: 8,
+              gap: 4,
+              paddingHorizontal: 6,
               paddingVertical: 3,
               borderRadius: 6,
               backgroundColor: palette().surfaceMuted,
               borderWidth: 1,
               borderColor: palette().border,
+              flexShrink: 1,
+              minWidth: 0,
             }}
           >
-            <Text testID="active-deck-name" style={{ fontSize: 11, fontWeight: "500", color: palette().textSecondary }}>
+            <Text
+              testID="active-deck-name"
+              style={{
+                fontSize: 11,
+                fontWeight: "500",
+                color: palette().textSecondary,
+                maxWidth: 112,
+                numberOfLines: 1,
+              }}
+            >
               {props.store.activeDeckName()}
             </Text>
             <HintBadge label={compactKey("alt+d")} />
@@ -417,7 +433,7 @@ function MainContent(props: MainContentProps) {
             borderColor: palette().border,
           }}
         >
-          {navItems.map((tab) => (
+          {navItems().map((tab) => (
             <Button
               testID={`nav-${tab.id}`}
               selected={props.store.activeView() === tab.id}
@@ -425,8 +441,8 @@ function MainContent(props: MainContentProps) {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 8,
+                gap: 4,
+                paddingHorizontal: 6,
                 paddingVertical: 4,
                 borderRadius: 6,
                 backgroundColor:
@@ -461,13 +477,13 @@ function MainContent(props: MainContentProps) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Button
             testID="pin-toggle-btn"
-            accessibilityLabel="切换窗口置顶与失焦收起"
+            accessibilityLabel={msg().header.pinA11y}
             onPress={() => props.onTogglePin()}
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 5,
-              paddingHorizontal: 8,
+              gap: 4,
+              paddingHorizontal: 6,
               paddingVertical: 3,
               borderRadius: 6,
               backgroundColor: props.store.settings().pinned
@@ -486,14 +502,14 @@ function MainContent(props: MainContentProps) {
                 color: props.store.settings().pinned ? palette().amber : palette().textSecondary,
               }}
             >
-              {props.store.settings().pinned ? "已钉住" : "自动收起"}
+              {props.store.settings().pinned ? msg().header.pinned : msg().header.autoHide}
             </Text>
             <HintBadge label={compactKey("mod+p")} />
           </Button>
 
           <Button
             testID="palette-open-btn"
-            accessibilityLabel="打开命令面板"
+            accessibilityLabel={msg().header.paletteA11y}
             onPress={() => props.store.openPalette()}
             style={{
               paddingHorizontal: 7,
@@ -514,7 +530,7 @@ function MainContent(props: MainContentProps) {
       {/* Ultra-thin daily goal hairline */}
       <Progress
         value={progressPct()}
-        accessibilityLabel="今日学习进度"
+        accessibilityLabel={msg().header.dailyProgressA11y}
         trackStyle={{
           height: 1.5,
           width: "100%",
@@ -530,12 +546,12 @@ function MainContent(props: MainContentProps) {
       <View style={{ flex: 1 }}>
         {!props.store.ready() ? (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ fontSize: 13, color: palette().textMuted }}>正在加载本地词库与进度…</Text>
+            <Text style={{ fontSize: 13, color: palette().textMuted }}>{msg().app.loading}</Text>
           </View>
         ) : props.store.bootError() ? (
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 20 }}>
             <Text style={{ fontSize: 14, fontWeight: "600", color: palette().danger }}>
-              初始化词库失败：{props.store.bootError()}
+              {msg().app.bootError(props.store.bootError()!)}
             </Text>
           </View>
         ) : props.store.activeView() === "practice" ? (
@@ -588,16 +604,17 @@ function MainContent(props: MainContentProps) {
         testID="voca-footer"
         style={{
           height: 36,
-          paddingHorizontal: 16,
+          paddingHorizontal: 14,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
           backgroundColor: palette().footerBg,
           borderTopWidth: 1,
           borderTopColor: palette().border,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <View
               style={{
@@ -608,12 +625,15 @@ function MainContent(props: MainContentProps) {
               }}
             />
             <Text testID="today-progress-text" style={{ fontSize: 11, fontWeight: "600", color: palette().textSecondary }}>
-              今日 {props.store.session().todayCompleted} / {props.store.session().dailyGoal}
+              {msg().footer.today(
+                props.store.session().todayCompleted,
+                props.store.session().dailyGoal,
+              )}
             </Text>
           </View>
           <HairlineDivider />
           <Text style={{ fontSize: 11, color: palette().textMuted }}>
-            待复习 {props.store.session().dueCount}
+            {msg().footer.due(props.store.session().dueCount)}
           </Text>
           {props.store.session().combo > 0 ? (
             <View
@@ -637,28 +657,28 @@ function MainContent(props: MainContentProps) {
                     props.store.session().combo >= 5 ? palette().amber : palette().emerald,
                 }}
               >
-                {props.store.session().combo}x Combo
+                {msg().footer.combo(props.store.session().combo)}
               </Text>
             </View>
           ) : null}
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {props.store.activeView() === "practice" ? (
             <>
-              <ShortcutPill keys={safeKeyLabel("tab", "Tab")} label="发音" />
+              <ShortcutPill keys={safeKeyLabel("tab", "Tab")} label={msg().footer.audio} />
               <HairlineDivider />
-              <ShortcutPill keys={safeKeyLabel("alt+h", "⌥H")} label="提示" />
+              <ShortcutPill keys={safeKeyLabel("alt+h", "⌥H")} label={msg().footer.hint} />
               <HairlineDivider />
-              <ShortcutPill keys={compactKey("mod+enter")} label="跳过" />
+              <ShortcutPill keys={compactKey("mod+enter")} label={msg().footer.skip} />
               <HairlineDivider />
-              <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label="动作" />
+              <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label={msg().footer.actions} />
             </>
           ) : (
             <>
-              <ShortcutPill keys={safeKeyLabel("escape", "Esc")} label="返回练习" />
+              <ShortcutPill keys={safeKeyLabel("escape", "Esc")} label={msg().footer.backToPractice} />
               <HairlineDivider />
-              <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label="命令面板" />
+              <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label={msg().footer.commands} />
             </>
           )}
         </View>
@@ -712,7 +732,7 @@ function VocaApp() {
       level: nextPinned ? "floating" : "normal",
     });
     store.showToast(
-      nextPinned ? "已置顶钉住浮窗（专注模式）" : "已切换为失焦自动收起（Raycast 模式）",
+      nextPinned ? store.messages().app.pinEnabledToast : store.messages().app.pinDisabledToast,
       "info",
     );
   };
@@ -720,7 +740,7 @@ function VocaApp() {
   const registerGlobalHotkey = async (shortcut: string, explicitUserAction: boolean) => {
     const trimmed = shortcut.trim();
     if (!trimmed) {
-      store.shortcutError.set("快捷键不能为空，请输入例如 mod+shift+k");
+      store.shortcutError.set(store.messages().app.shortcutEmpty);
       return;
     }
     if (registeredShortcut && desktopAvailable) {
@@ -743,19 +763,23 @@ function VocaApp() {
         store.updateSettings({ globalShortcut: trimmed });
         store.shortcutError.set(null);
         if (explicitUserAction) {
-          store.showToast(`全局快捷键已更新：${safeKeyLabel(trimmed, trimmed)}`, "success");
+          store.showToast(
+            store.messages().app.shortcutUpdated(safeKeyLabel(trimmed, trimmed)),
+            "success",
+          );
         }
       } else {
-        store.shortcutError.set(
-          `全局快捷键「${trimmed}」注册失败：可能已被系统或其他应用占用，请在设置中更换组合键。`,
-        );
+        store.shortcutError.set(store.messages().app.shortcutOccupiedError(trimmed));
         if (explicitUserAction) {
-          store.showToast("快捷键已被占用，请更换其他组合键", "error");
+          store.showToast(store.messages().app.shortcutOccupiedToast, "error");
         }
       }
     } catch (err) {
       store.shortcutError.set(
-        `无效快捷键「${trimmed}」：${err instanceof Error ? err.message : String(err)}`,
+        store.messages().app.shortcutInvalid(
+          trimmed,
+          err instanceof Error ? err.message : String(err),
+        ),
       );
     }
   };
@@ -775,7 +799,7 @@ function VocaApp() {
         ),
         {
           id: "voca-stats",
-          title: "Voca · 学习统计看板",
+          title: store.messages().app.statsPopoutTitle,
           defaultSize: { width: 820, height: 620 },
           defaultPosition: "center",
           restoreBounds: true,
@@ -804,10 +828,12 @@ function VocaApp() {
     const sess = store.session();
     const deckList = store.decks();
     const remindersOn = store.settings().remindersEnabled;
+    const lang = store.language();
+    const trayMsg = store.messages().tray;
     const goalHit = sess.todayCompleted >= sess.dailyGoal && sess.dailyGoal > 0;
 
     const deckSubmenu: MenuItem[] = deckList.map((deck) => ({
-      label: `${deck.name} (${deck.wordCount})`,
+      label: `${localizeDeckName(deck.id, deck.name, lang)} (${deck.wordCount})`,
       checked: store.activeDeckId() === deck.id,
       onSelect: () => {
         store.switchDeck(deck.id);
@@ -818,7 +844,7 @@ function VocaApp() {
     try {
       Tray.set({
         icon: trayIcon,
-        tooltip: `Voca · 今日 ${sess.todayCompleted}/${sess.dailyGoal} 词 · 待复习 ${sess.totalDueCount}`,
+        tooltip: trayMsg.tooltip(sess.todayCompleted, sess.dailyGoal, sess.totalDueCount),
         title: [
           {
             text: ` ${sess.todayCompleted}/${sess.dailyGoal}`,
@@ -828,19 +854,19 @@ function VocaApp() {
         onClick: () => toggleMainWindow(),
         menu: [
           {
-            label: "立即练习",
+            label: trayMsg.practiceNow,
             onSelect: () => showMainWindow("practice"),
           },
           {
-            label: "切换词书",
+            label: trayMsg.switchDeck,
             submenu: deckSubmenu,
           },
           {
-            label: "打开统计看板",
+            label: trayMsg.openStats,
             onSelect: () => showMainWindow("stats"),
           },
           {
-            label: "剪贴板速收生词",
+            label: trayMsg.captureClipboard,
             onSelect: () => {
               showMainWindow("practice");
               void store.captureClipboardWord();
@@ -848,13 +874,13 @@ function VocaApp() {
           },
           { type: "separator" },
           {
-            label: "微复习提醒",
+            label: trayMsg.reminders,
             checked: remindersOn,
             onSelect: () => store.updateSettings({ remindersEnabled: !remindersOn }),
           },
           { type: "separator" },
           {
-            label: "退出 Voca",
+            label: trayMsg.quit,
             role: "quit",
             onSelect: () => Application.quit(),
           },
@@ -946,7 +972,7 @@ function VocaApp() {
             }}
           >
             <Text style={{ fontSize: 15, fontWeight: "700", color: getPalette().danger }}>
-              Voca 界面遇到意外错误
+              {store.messages().app.unexpectedError}
             </Text>
             <Text style={{ fontSize: 12, color: getPalette().textSecondary }}>
               {err instanceof Error ? err.message : String(err)}
@@ -960,7 +986,7 @@ function VocaApp() {
                 backgroundColor: getPalette().accent,
               }}
             >
-              <Text style={{ fontSize: 12, color: "#ffffff" }}>重新加载</Text>
+              <Text style={{ fontSize: 12, color: "#ffffff" }}>{store.messages().app.reload}</Text>
             </Button>
           </View>
         )}

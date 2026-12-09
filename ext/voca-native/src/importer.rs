@@ -11,6 +11,7 @@ use crate::models::WordCard;
 pub struct ImportedWord {
     pub spelling: String,
     pub meaning_zh: String,
+    pub meaning_en: String,
     pub phonetic_us: String,
     pub phonetic_uk: String,
     pub pos: String,
@@ -24,9 +25,11 @@ struct RawJsonWord {
     word: Option<String>,
     term: Option<String>,
     meaning_zh: Option<String>,
+    meaning_en: Option<String>,
     meaning: Option<String>,
     definition: Option<String>,
     zh: Option<String>,
+    en: Option<String>,
     phonetic_us: Option<String>,
     phonetic: Option<String>,
     phonetic_uk: Option<String>,
@@ -100,11 +103,17 @@ pub fn parse_json_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
         let Some(spelling) = clean_spelling(&raw_spelling) else {
             continue;
         };
-        let meaning = item
+        let meaning_en = item
+            .meaning_en
+            .or(item.en)
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let meaning_zh = item
             .meaning_zh
+            .or(item.zh)
             .or(item.meaning)
             .or(item.definition)
-            .or(item.zh)
             .unwrap_or_default()
             .trim()
             .to_owned();
@@ -116,7 +125,8 @@ pub fn parse_json_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
             .to_owned();
         words.push(ImportedWord {
             spelling,
-            meaning_zh: if meaning.is_empty() { "待补充释义".to_owned() } else { meaning },
+            meaning_zh,
+            meaning_en,
             phonetic_us,
             phonetic_uk,
             pos: item.pos.unwrap_or_default().trim().to_owned(),
@@ -173,12 +183,13 @@ pub fn parse_csv_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
     let has_header = lower_first.iter().any(|col| {
         matches!(
             col.as_str(),
-            "word" | "spelling" | "term" | "meaning" | "meaning_zh" | "definition"
+            "word" | "spelling" | "term" | "meaning" | "meaning_zh" | "meaning_en" | "definition"
         )
     });
 
     let mut spelling_idx = 0usize;
-    let mut meaning_idx = 1usize;
+    let mut meaning_zh_idx = Some(1usize);
+    let mut meaning_en_idx: Option<usize> = None;
     let mut phonetic_idx = Some(2usize);
     let mut pos_idx = Some(3usize);
     let mut example_en_idx = Some(4usize);
@@ -189,10 +200,15 @@ pub fn parse_csv_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
             .iter()
             .position(|col| matches!(col.as_str(), "spelling" | "word" | "term"))
             .unwrap_or(0);
-        meaning_idx = lower_first
+        meaning_en_idx = lower_first
             .iter()
-            .position(|col| matches!(col.as_str(), "meaning_zh" | "meaning" | "definition" | "zh"))
-            .unwrap_or(1);
+            .position(|col| matches!(col.as_str(), "meaning_en" | "en"));
+        meaning_zh_idx = lower_first
+            .iter()
+            .position(|col| matches!(col.as_str(), "meaning_zh" | "meaning" | "definition" | "zh"));
+        if meaning_zh_idx.is_none() && meaning_en_idx.is_none() {
+            meaning_zh_idx = Some(1);
+        }
         phonetic_idx = lower_first
             .iter()
             .position(|col| matches!(col.as_str(), "phonetic_us" | "phonetic" | "ipa"));
@@ -217,8 +233,14 @@ pub fn parse_csv_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
         let Some(spelling) = clean_spelling(raw_spelling) else {
             continue;
         };
-        let meaning = cols
-            .get(meaning_idx)
+        let meaning_zh = meaning_zh_idx
+            .and_then(|idx| cols.get(idx))
+            .cloned()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let meaning_en = meaning_en_idx
+            .and_then(|idx| cols.get(idx))
             .cloned()
             .unwrap_or_default()
             .trim()
@@ -242,7 +264,8 @@ pub fn parse_csv_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
 
         words.push(ImportedWord {
             spelling,
-            meaning_zh: if meaning.is_empty() { "待补充释义".to_owned() } else { meaning },
+            meaning_zh,
+            meaning_en,
             phonetic_us: phonetic.clone(),
             phonetic_uk: phonetic,
             pos,
@@ -285,7 +308,8 @@ pub fn parse_markdown_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
             let example_en = cells.get(4).cloned().unwrap_or_default();
             words.push(ImportedWord {
                 spelling,
-                meaning_zh: if meaning.is_empty() { "待补充释义".to_owned() } else { meaning },
+                meaning_zh: meaning,
+                meaning_en: String::new(),
                 phonetic_us: phonetic.clone(),
                 phonetic_uk: phonetic,
                 pos,
@@ -333,7 +357,8 @@ pub fn parse_markdown_words(raw: &str) -> Result<Vec<ImportedWord>, String> {
         };
         words.push(ImportedWord {
             spelling,
-            meaning_zh: if right.is_empty() { "待补充释义".to_owned() } else { right.to_owned() },
+            meaning_zh: right.to_owned(),
+            meaning_en: String::new(),
             phonetic_us: phonetic.clone(),
             phonetic_uk: phonetic,
             pos: String::new(),
@@ -404,7 +429,8 @@ pub fn parse_apkg_bytes(bytes: &[u8]) -> Result<Vec<ImportedWord>, String> {
             let example_en = parts.get(3).cloned().unwrap_or_default();
             words.push(ImportedWord {
                 spelling,
-                meaning_zh: if meaning.is_empty() { "待补充释义".to_owned() } else { meaning },
+                meaning_zh: meaning,
+                meaning_en: String::new(),
                 phonetic_us: phonetic.clone(),
                 phonetic_uk: phonetic,
                 pos: String::new(),
@@ -452,11 +478,12 @@ fn escape_csv(value: &str) -> String {
 }
 
 pub fn export_words_csv(words: &[WordCard]) -> String {
-    let mut out = String::from("spelling,meaning_zh,phonetic_us,pos,example_en,example_zh,fsrs_state,reps,lapses\n");
+    let mut out = String::from("spelling,meaning_en,meaning_zh,phonetic_us,pos,example_en,example_zh,fsrs_state,reps,lapses\n");
     for word in words {
         out.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{}\n",
+            "{},{},{},{},{},{},{},{},{},{}\n",
             escape_csv(&word.spelling),
+            escape_csv(&word.meaning_en),
             escape_csv(&word.meaning_zh),
             escape_csv(&word.phonetic_us),
             escape_csv(&word.pos),
@@ -482,17 +509,19 @@ mod tests {
     #[test]
     fn parses_json_csv_and_markdown_formats() {
         let json_words = parse_json_words(
-            r#"[{"word":"Resilient","meaning":"有弹性的","phonetic":"/rɪˈzɪljənt/","pos":"adj."}]"#,
+            r#"[{"word":"Resilient","meaning_en":"able to recover quickly","meaning_zh":"有弹性的","phonetic":"/rɪˈzɪljənt/","pos":"adj."}]"#,
         )
         .unwrap();
         assert_eq!(json_words.len(), 1);
         assert_eq!(json_words[0].spelling, "resilient");
+        assert_eq!(json_words[0].meaning_en, "able to recover quickly");
         assert_eq!(json_words[0].meaning_zh, "有弹性的");
 
-        let csv_raw = "word,meaning,phonetic,pos,example\n\"cache\",\"缓存, 高速缓冲\",\"/kæʃ/\",\"n.\",\"Warm the cache.\"\n";
+        let csv_raw = "word,meaning_en,meaning_zh,phonetic,pos,example\n\"cache\",\"fast temporary store\",\"缓存, 高速缓冲\",\"/kæʃ/\",\"n.\",\"Warm the cache.\"\n";
         let csv_words = parse_csv_words(csv_raw).unwrap();
         assert_eq!(csv_words.len(), 1);
         assert_eq!(csv_words[0].spelling, "cache");
+        assert_eq!(csv_words[0].meaning_en, "fast temporary store");
         assert_eq!(csv_words[0].meaning_zh, "缓存, 高速缓冲");
 
         let md_table = parse_markdown_words(

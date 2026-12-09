@@ -2,6 +2,7 @@ import { Canvas, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Area, Bar, Cell, Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
 import type { KeyStatSummary } from "voca-native";
+import { localizeDeckName } from "../i18n";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
 import { ANSI_KEYBOARD_ROWS } from "../types";
@@ -24,6 +25,8 @@ export function StatsView(props: StatsViewProps) {
 
   const palette = () => getPalette();
   const data = () => props.store.stats();
+  const msg = () => props.store.messages().stats;
+  const lang = () => props.store.language();
 
   const heatmapMax = () => {
     const items = data().heatmap;
@@ -62,12 +65,12 @@ export function StatsView(props: StatsViewProps) {
     >
       {/* Header & actions */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <View style={{ gap: 2 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={{ fontSize: 16, fontWeight: "700", color: palette().textPrimary }}>
-            学习统计与键位复盘
+            {msg().title}
           </Text>
           <Text style={{ fontSize: 11, color: palette().textMuted }}>
-            由 Rust 实时聚合 SQLite 复习流水与毫秒级键位耗时
+            {msg().subtitle}
           </Text>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -88,7 +91,7 @@ export function StatsView(props: StatsViewProps) {
               }}
             >
               <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textSecondary }}>
-                独立窗口展开
+                {msg().popoutBtn}
               </Text>
               <HintBadge label="O" />
             </Button>
@@ -107,7 +110,7 @@ export function StatsView(props: StatsViewProps) {
             }}
           >
             <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
-              生成 20 词弱点特训
+              {msg().weaknessBtn}
             </Text>
             <HintBadge label="W" onAccent />
           </Button>
@@ -158,17 +161,17 @@ export function StatsView(props: StatsViewProps) {
             }}
           />
           <Text style={{ fontSize: 11, color: palette().textSecondary }}>
-            今日 {data().todayCompleted} / {data().dailyGoal}
+            {msg().todayGoal(data().todayCompleted, data().dailyGoal)}
           </Text>
         </View>
 
         <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {[
-            { label: "连续打卡", value: `${data().streakDays} 天`, color: palette().emerald },
-            { label: "累计默写", value: `${data().totalReviews} 次`, color: palette().accent },
-            { label: "最高连击", value: `${data().bestCombo}x`, color: palette().amber },
+            { label: msg().streakLabel, value: msg().streakValue(data().streakDays), color: palette().emerald },
+            { label: msg().reviewsLabel, value: msg().reviewsValue(data().totalReviews), color: palette().accent },
+            { label: msg().bestComboLabel, value: `${data().bestCombo}x`, color: palette().amber },
             {
-              label: "近期均速 / 准确率",
+              label: msg().speedAccuracyLabel,
               value: `${Math.round(data().avgWpm)} WPM · ${formatPct(data().avgAccuracy)}`,
               color: palette().textPrimary,
             },
@@ -176,7 +179,7 @@ export function StatsView(props: StatsViewProps) {
             <View
               style={{
                 flex: 1,
-                minWidth: 115,
+                minWidth: 180,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 borderRadius: 12,
@@ -207,14 +210,19 @@ export function StatsView(props: StatsViewProps) {
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-            近 12 周学习热力图
+            {msg().heatmapTitle}
           </Text>
-          <Text style={{ fontSize: 11, color: palette().textSecondary }}>
+          <Text style={{ fontSize: 11, color: palette().textSecondary, flexShrink: 1, textAlign: "right" }}>
             {hoveredHeatDay()
-              ? `${hoveredHeatDay()!.date} · ${hoveredHeatDay()!.reviewCount} 次复习 · 掌握 ${hoveredHeatDay()!.masteredCount} 词 · ${formatPct(hoveredHeatDay()!.accuracy)}`
-              : "悬停格子查看当日掌握与准确率"}
+              ? msg().heatmapHoverDetail(
+                  hoveredHeatDay()!.date,
+                  hoveredHeatDay()!.reviewCount,
+                  hoveredHeatDay()!.masteredCount,
+                  formatPct(hoveredHeatDay()!.accuracy),
+                )
+              : msg().heatmapHoverHint}
           </Text>
         </View>
         {data().heatmap.length > 0 ? (
@@ -229,7 +237,7 @@ export function StatsView(props: StatsViewProps) {
                 ? ["#1c1c21", "#3b1d24", "#7a2732", "#c83e46", "#ff6363"]
                 : ["#e4e4e7", "#fecdd3", "#fda4af", "#fb7185", "#e5484d"],
             }}
-            accessibilityLabel="学习热力图"
+            accessibilityLabel={msg().heatmapA11y}
             onHoverChange={(e) => hoveredHeatIdx.set(e.index)}
             style={{ height: 116, marginLeft: 30, marginBottom: 18 }}
           >
@@ -251,7 +259,7 @@ export function StatsView(props: StatsViewProps) {
             />
           </Plot>
         ) : (
-          <Text style={{ fontSize: 12, color: palette().textMuted }}>暂无热力图数据</Text>
+          <Text style={{ fontSize: 12, color: palette().textMuted }}>{msg().heatmapEmpty}</Text>
         )}
       </View>
 
@@ -266,14 +274,18 @@ export function StatsView(props: StatsViewProps) {
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-            近 30 次练习 WPM 与准确率走势
+            {msg().trendTitle}
           </Text>
-          <Text style={{ fontSize: 11, color: palette().textSecondary }}>
+          <Text style={{ fontSize: 11, color: palette().textSecondary, flexShrink: 1, textAlign: "right" }}>
             {hoveredWpmPoint()
-              ? `${hoveredWpmPoint()!.label} · ${hoveredWpmPoint()!.wpm} WPM · 准确率 ${hoveredWpmPoint()!.accuracy}%`
-              : "红线 WPM / 绿线 准确率%"}
+              ? msg().trendHoverDetail(
+                  hoveredWpmPoint()!.label,
+                  hoveredWpmPoint()!.wpm,
+                  hoveredWpmPoint()!.accuracy,
+                )
+              : msg().trendLegend}
           </Text>
         </View>
         {data().wpmTrend.length >= 2 ? (
@@ -281,7 +293,7 @@ export function StatsView(props: StatsViewProps) {
             data={data().wpmTrend}
             yScale={{ type: "linear", domain: [0, Math.max(80, ...data().wpmTrend.map((p) => p.wpm + 12))] }}
             y2Scale={{ type: "linear", domain: [0, 100] }}
-            accessibilityLabel="WPM 与准确率趋势图"
+            accessibilityLabel={msg().trendA11y}
             onHoverChange={(e) => hoveredWpmIdx.set(e.index)}
             style={{ height: 120, marginLeft: 30, marginRight: 30, marginBottom: 16 }}
           >
@@ -310,7 +322,7 @@ export function StatsView(props: StatsViewProps) {
           </Plot>
         ) : (
           <Text style={{ fontSize: 12, color: palette().textMuted }}>
-            完成至少 2 次默写后自动绘制 WPM 与准确率曲线
+            {msg().trendEmpty}
           </Text>
         )}
       </View>
@@ -326,21 +338,30 @@ export function StatsView(props: StatsViewProps) {
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-            各词书掌握分布
+            {msg().deckMasteryTitle}
           </Text>
-          <Text style={{ fontSize: 11, color: palette().textSecondary }}>
+          <Text style={{ fontSize: 11, color: palette().textSecondary, flexShrink: 1, textAlign: "right" }}>
             {hoveredDeckIdx() !== null && data().deckProgress[hoveredDeckIdx()!]
-              ? `${data().deckProgress[hoveredDeckIdx()!].deckName} · 掌握 ${data().deckProgress[hoveredDeckIdx()!].masteredCount} / 学习中 ${data().deckProgress[hoveredDeckIdx()!].learningCount} / 未学 ${data().deckProgress[hoveredDeckIdx()!].newCount}`
-              : "绿：掌握 · 琥珀：学习中 · 灰：未学"}
+              ? msg().deckMasteryHover(
+                  localizeDeckName(
+                    data().deckProgress[hoveredDeckIdx()!].deckId,
+                    data().deckProgress[hoveredDeckIdx()!].deckName,
+                    lang(),
+                  ),
+                  data().deckProgress[hoveredDeckIdx()!].masteredCount,
+                  data().deckProgress[hoveredDeckIdx()!].learningCount,
+                  data().deckProgress[hoveredDeckIdx()!].newCount,
+                )
+              : msg().deckMasteryLegend}
           </Text>
         </View>
         {data().deckProgress.length > 0 ? (
           <Plot
             data={data().deckProgress}
             xScale={{ type: "band", paddingInner: 0.28, paddingOuter: 0.1 }}
-            accessibilityLabel="词书掌握分布"
+            accessibilityLabel={msg().deckMasteryA11y}
             onHoverChange={(e) => hoveredDeckIdx.set(e.index)}
             style={{ height: 110, marginLeft: 28, marginBottom: 20 }}
           >
@@ -356,7 +377,7 @@ export function StatsView(props: StatsViewProps) {
               placement="bottom"
               format={(_, idx) => {
                 const row = data().deckProgress[idx];
-                return row ? row.deckName.slice(0, 8) : "";
+                return row ? localizeDeckName(row.deckId, row.deckName, lang()).slice(0, 10) : "";
               }}
               labelStyle={{ fontSize: 10, color: palette().textMuted, paddingTop: 4 }}
             />
@@ -375,12 +396,12 @@ export function StatsView(props: StatsViewProps) {
           gap: 10,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
-            ANSI 键位耗时与易错热图
+            {msg().keyboardTitle}
           </Text>
           <Text style={{ fontSize: 11, color: palette().textMuted }}>
-            绿：顺畅 · 琥珀：偏慢 · 红：高误按率
+            {msg().keyboardLegend}
           </Text>
         </View>
 
@@ -433,7 +454,7 @@ export function StatsView(props: StatsViewProps) {
                   cx.font = "500 9px sans-serif";
                   const sub =
                     stat.errorRate > 0
-                      ? `${Math.round(stat.errorRate)}%误`
+                      ? msg().keyboardKeyErr(Math.round(stat.errorRate))
                       : `${Math.round(stat.avgLatencyMs)}ms`;
                   cx.fillText(sub, x + keyW / 2, y + 25);
                 }
@@ -445,7 +466,7 @@ export function StatsView(props: StatsViewProps) {
         {/* Top 5 weak bigrams */}
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 12, fontWeight: "600", color: palette().textSecondary }}>
-            易错 / 慢速双字母组合 Top 5
+            {msg().bigramsTitle}
           </Text>
           {data().weakBigrams.length > 0 ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -462,11 +483,11 @@ export function StatsView(props: StatsViewProps) {
                   }}
                 >
                   <Text style={{ fontSize: 12, fontWeight: "700", color: palette().danger }}>
-                    "{item.bigram}" · {item.errorCount} 误 / {Math.round(item.avgLatencyMs)}ms
+                    {msg().bigramItem(item.bigram, item.errorCount, Math.round(item.avgLatencyMs))}
                   </Text>
                   {item.sampleWords.length > 0 ? (
                     <Text style={{ fontSize: 10, color: palette().textMuted }}>
-                      例词：{item.sampleWords.join(", ")}
+                      {msg().bigramSamples(item.sampleWords.join(", "))}
                     </Text>
                   ) : null}
                 </View>
@@ -474,7 +495,7 @@ export function StatsView(props: StatsViewProps) {
             </View>
           ) : (
             <Text style={{ fontSize: 11, color: palette().textMuted }}>
-              继续默写几个词条后将自动识别你的易错双字母组合
+              {msg().bigramsEmpty}
             </Text>
           )}
         </View>

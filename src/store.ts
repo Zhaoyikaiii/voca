@@ -24,8 +24,15 @@ import {
 } from "./settings";
 import { SoundEngine } from "./sound";
 import {
-  getModeMeta,
+  formatLocalizedRating,
+  getLocalizedModeMeta,
+  getMessages,
+  localizeDeckName,
+  resolveWordMeaning,
+} from "./i18n";
+import {
   type Accent,
+  type AppLanguage,
   type AppView,
   type LastReviewSnapshot,
   type NewWordStep,
@@ -165,9 +172,13 @@ export function createVocaStore() {
 
   const effectiveStep = (): NewWordStep => currentEntry()?.step ?? "none";
 
+  const language = (): AppLanguage => settings().language;
+
+  const messages = () => getMessages(language());
+
   const activeDeckName = (): string => {
     const found = decks().find((item) => item.id === activeDeckId());
-    return found ? found.name : activeDeckId();
+    return localizeDeckName(activeDeckId(), found ? found.name : activeDeckId(), language());
   };
 
   function showToast(message: string, tone: ToastNotice["tone"] = "info", durationMs = 2600): void {
@@ -393,6 +404,18 @@ export function createVocaStore() {
     void saveSettings(next);
   }
 
+  function setLanguage(nextLang: AppLanguage): void {
+    if (settings().language === nextLang) {
+      return;
+    }
+    updateSettings({ language: nextLang });
+    showToast(getMessages(nextLang).store.languageSwitched(nextLang), "info");
+  }
+
+  function toggleLanguage(): void {
+    setLanguage(settings().language === "en" ? "zh" : "en");
+  }
+
   function setDailyGoal(goal: number): void {
     if (!engine) {
       return;
@@ -401,7 +424,7 @@ export function createVocaStore() {
     engine.setDailyGoal(clamped);
     refreshMeta();
     refreshStats();
-    showToast(`每日目标已设为 ${clamped} 词`, "success");
+    showToast(messages().store.dailyGoalSet(clamped), "success");
   }
 
   function switchDeck(deckId: string): void {
@@ -412,8 +435,9 @@ export function createVocaStore() {
     persistCursor(deckId, mode, null, session().combo);
     loadQueueFor(deckId, mode);
     activeView.set("practice");
-    const deckName = decks().find((deck) => deck.id === deckId)?.name ?? deckId;
-    showToast(`已切换词书：${deckName}`, "info");
+    const rawName = decks().find((deck) => deck.id === deckId)?.name ?? deckId;
+    const deckName = localizeDeckName(deckId, rawName, language());
+    showToast(messages().store.deckSwitched(deckName), "info");
     requestTypingFocus();
   }
 
@@ -423,7 +447,7 @@ export function createVocaStore() {
     }
     loadQueueFor(activeDeckId(), mode, mode === "listening");
     activeView.set("practice");
-    showToast(`已切换模式：${getModeMeta(mode).label}`, "info");
+    showToast(messages().store.modeSwitched(getLocalizedModeMeta(mode, language()).label), "info");
     requestTypingFocus();
   }
 
@@ -433,7 +457,7 @@ export function createVocaStore() {
     }
     const cards = engine.generateWeaknessDrill(20);
     if (cards.length === 0) {
-      showToast("暂无可用于弱点特训的词条", "warning");
+      showToast(messages().store.weaknessEmpty, "warning");
       return;
     }
     const entries: QueueEntry[] = cards.map((card) => ({ card, step: "none" }));
@@ -445,7 +469,7 @@ export function createVocaStore() {
     resetWordInputState();
     cardTransitionSeq.update((seq) => seq + 1);
     persistCursor(activeDeckId(), "weakness", entries[0].card.id, session().combo);
-    showToast(`已生成 ${cards.length} 词弱点特训队列`, "success");
+    showToast(messages().store.weaknessStarted(cards.length), "success");
     requestTypingFocus();
   }
 
@@ -472,7 +496,7 @@ export function createVocaStore() {
     cardTransitionSeq.update((seq) => seq + 1);
     persistCursor(target.deckId, activeMode(), target.id, session().combo);
     refreshMeta();
-    showToast(`已定位至：${target.spelling}`, "info");
+    showToast(messages().store.jumpedToWord(target.spelling), "info");
     requestTypingFocus();
   }
 
@@ -673,7 +697,7 @@ export function createVocaStore() {
           combo: nextCombo,
           isMilestone: false,
           perfect,
-          label: "1/3 跟打完成 → 进入盲拼",
+          label: messages().store.microCycleStep1Done,
           goalReached: false,
         }));
       });
@@ -734,17 +758,18 @@ export function createVocaStore() {
     const nextHeadId = nextQueue.length > 0 ? nextQueue[0].card.id : null;
     persistCursor(activeDeckId(), activeMode(), nextHeadId, outcome.combo);
 
+    const msg = messages().store;
     const badgeLabel = justHitDailyGoal
-      ? `达成今日目标 ${outcome.dailyGoal} 词`
+      ? msg.badgeGoalReached(outcome.dailyGoal)
       : hitMilestone
-      ? `${outcome.combo}x 连击里程碑`
+      ? msg.badgeMilestone(outcome.combo)
       : entry.step === "recheck"
-      ? "新词三步掌握 ✓"
+      ? msg.badgeMicroCycleDone
       : perfect
       ? outcome.combo >= 3
         ? `${outcome.combo}x Perfect`
         : "Perfect"
-      : `FSRS · ${formatRatingLabel(outcome.ratingLabel)}`;
+      : `FSRS · ${formatLocalizedRating(outcome.ratingLabel, language())}`;
 
     batch(() => {
       queue.set(nextQueue);
@@ -798,7 +823,10 @@ export function createVocaStore() {
       });
       refreshMeta();
       showToast(
-        `已将「${last.spelling}」FSRS 评分改为 ${formatRatingLabel(outcome.ratingLabel)}`,
+        messages().store.overrideRatingToast(
+          last.spelling,
+          formatLocalizedRating(outcome.ratingLabel, language()),
+        ),
         "info",
       );
     } catch {
@@ -817,7 +845,7 @@ export function createVocaStore() {
       hintRevealedCount.set(nextReveal);
       session.update((prev) => ({ ...prev, combo: 0 }));
     });
-    showToast(`已提示前 ${nextReveal} 个字母（本词将安排复习）`, "warning", 1800);
+    showToast(messages().store.hintRevealed(nextReveal), "warning", 1800);
     requestTypingFocus();
   }
 
@@ -863,7 +891,7 @@ export function createVocaStore() {
     resetWordInputState();
     persistCursor(activeDeckId(), activeMode(), nextQueue[0].card.id, 0);
     refreshMeta();
-    showToast(`已跳过「${card.spelling}」，稍后自动重练`, "warning");
+    showToast(messages().store.wordSkipped(card.spelling), "warning");
     requestTypingFocus();
   }
 
@@ -879,7 +907,10 @@ export function createVocaStore() {
       ),
     );
     refreshMeta();
-    showToast(isFav ? `已加入个人生词本：${card.spelling}` : `已移出收藏：${card.spelling}`, "success");
+    showToast(
+      isFav ? messages().store.favAdded(card.spelling) : messages().store.favRemoved(card.spelling),
+      "success",
+    );
   }
 
   function saveWordEdit(edit: WordEditInput): boolean {
@@ -893,7 +924,7 @@ export function createVocaStore() {
       );
       editingWord.set(false);
       resetWordInputState();
-      showToast(`已保存词条修改：${updated.spelling}`, "success");
+      showToast(messages().store.wordSaved(updated.spelling), "success");
       requestTypingFocus();
       return true;
     } catch (err) {
@@ -912,7 +943,7 @@ export function createVocaStore() {
     const played = await soundEngine.speakWord(engine, card, accent, currentSettings);
     audioCache.set(engine.audioCacheStatus());
     if (!played) {
-      showToast(`发音暂不可用（离线或音频未缓存）：${card.spelling}`, "warning", 2000);
+      showToast(messages().store.audioUnavailable(card.spelling), "warning", 2000);
     }
     if (network().online) {
       soundEngine.prefetchQueue(
@@ -929,7 +960,11 @@ export function createVocaStore() {
   function toggleAccentAndSpeak(): void {
     const nextAccent: Accent = settings().accent === "us" ? "uk" : "us";
     updateSettings({ accent: nextAccent });
-    showToast(nextAccent === "us" ? "已切换美式发音 (US)" : "已切换英式发音 (UK)", "info", 1500);
+    showToast(
+      nextAccent === "us" ? messages().store.accentSwitchedUs : messages().store.accentSwitchedUk,
+      "info",
+      1500,
+    );
     void speakCurrentWord(nextAccent);
   }
 
@@ -939,7 +974,7 @@ export function createVocaStore() {
     }
     const status = engine.clearAudioCache();
     audioCache.set(status);
-    showToast("已清理本地发音缓存", "success");
+    showToast(messages().store.audioCacheCleared, "success");
   }
 
   async function refreshClipboardCandidate(): Promise<string | null> {
@@ -982,15 +1017,18 @@ export function createVocaStore() {
       }
       showToast(
         result.matchedBuiltin
-          ? `已收录「${result.spelling}」（${result.meaningZh}），开始 1 遍跟打 + 1 遍默写`
-          : `已收录「${result.spelling}」到个人生词本`,
+          ? messages().store.clipboardCapturedMatched(
+              result.spelling,
+              resolveWordMeaning(result, language()),
+            )
+          : messages().store.clipboardCapturedCustom(result.spelling),
         "success",
         3200,
       );
       requestTypingFocus();
       return result;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "剪贴板中未检测到英文单词", "warning");
+      showToast(err instanceof Error ? err.message : messages().store.clipboardNoWord, "warning");
       return null;
     }
   }
@@ -1008,29 +1046,33 @@ export function createVocaStore() {
 
   function importTextDeck(deckName: string, format: string, rawContent: string): ImportOutcome {
     if (!engine) {
-      throw new Error("词库引擎尚未就绪");
+      throw new Error(messages().store.engineNotReady);
     }
     const outcome = engine.importTextDeck(deckName, format, rawContent);
     refreshMeta();
     refreshStats();
-    showToast(`导入完成：${outcome.deckName}（+${outcome.importedCount} 词）`, "success", 3200);
+    showToast(messages().store.importDone(outcome.deckName, outcome.importedCount), "success", 3200);
     return outcome;
   }
 
   function importApkgDeck(deckName: string, bytes: Uint8Array): ImportOutcome {
     if (!engine) {
-      throw new Error("词库引擎尚未就绪");
+      throw new Error(messages().store.engineNotReady);
     }
     const outcome = engine.importApkgDeck(deckName, bytes);
     refreshMeta();
     refreshStats();
-    showToast(`Anki 词库导入完成：${outcome.deckName}（+${outcome.importedCount} 词）`, "success", 3200);
+    showToast(
+      messages().store.importApkgDone(outcome.deckName, outcome.importedCount),
+      "success",
+      3200,
+    );
     return outcome;
   }
 
   function exportDeck(deckId: string, format: "json" | "csv"): ExportPayload {
     if (!engine) {
-      throw new Error("词库引擎尚未就绪");
+      throw new Error(messages().store.engineNotReady);
     }
     return engine.exportDeck(deckId, format);
   }
@@ -1053,23 +1095,23 @@ export function createVocaStore() {
       }
       if (perm !== "granted") {
         if (force) {
-          showToast("系统通知权限未开启或当前构建不可用", "warning");
+          showToast(messages().store.notifPermissionDenied, "warning");
         }
         return false;
       }
       const due = Math.max(1, currentSession.totalDueCount);
       const ok = await Notifications.show({
         id: "voca-micro-review",
-        title: "Voca · 碎片化微复习",
-        body: `有 ${due} 个到期词汇待巩固，按全局快捷键花 1 分钟默写吧`,
+        title: messages().store.notifTitle,
+        body: messages().store.notifBody(due),
       });
       if (force && ok) {
-        showToast("已发送微复习系统通知", "success");
+        showToast(messages().store.notifSent, "success");
       }
       return ok;
     } catch {
       if (force) {
-        showToast("当前运行环境不支持系统通知", "warning");
+        showToast(messages().store.notifUnsupported, "warning");
       }
       return false;
     }
@@ -1181,9 +1223,13 @@ export function createVocaStore() {
     currentEntry,
     currentCard,
     effectiveStep,
+    language,
+    messages,
     activeDeckName,
     showToast,
     updateSettings,
+    setLanguage,
+    toggleLanguage,
     setDailyGoal,
     switchDeck,
     switchMode,
@@ -1237,15 +1283,6 @@ function normalizeMode(raw: string): PracticeMode {
   }
 }
 
-export function formatRatingLabel(label: string): string {
-  switch (label) {
-    case "again":
-      return "Again 重来";
-    case "hard":
-      return "Hard 困难";
-    case "easy":
-      return "Easy 简单";
-    default:
-      return "Good 良好";
-  }
+export function formatRatingLabel(label: string, lang: AppLanguage = "en"): string {
+  return formatLocalizedRating(label, lang);
 }
