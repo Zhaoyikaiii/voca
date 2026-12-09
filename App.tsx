@@ -32,11 +32,15 @@ import { createVocaStore, type VocaStore } from "./src/store";
 import { getPalette } from "./src/theme";
 import type { AppView } from "./src/types";
 
-function safeKeyLabel(keystroke: string, fallback: string): string {
+function safeKeyLabel(keystroke: string): string {
+  const formatted = compactKey(keystroke);
+  if (formatted) {
+    return formatted;
+  }
   try {
     return keymap.label(keystroke);
   } catch {
-    return fallback;
+    return keystroke;
   }
 }
 
@@ -314,6 +318,9 @@ function MainContent(props: MainContentProps) {
       bindings.r = () => {
         props.store.updateSettings({ remindersEnabled: !props.store.settings().remindersEnabled });
       };
+      bindings.u = () => {
+        void props.store.checkForUpdates(true);
+      };
     }
 
     const extra = props.store.getViewHintActions();
@@ -522,7 +529,7 @@ function MainContent(props: MainContentProps) {
             }}
           >
             <Text style={{ fontSize: 10, fontWeight: "600", color: palette().textPrimary }}>
-              {safeKeyLabel("mod+k", "⌘K")}
+              {safeKeyLabel("mod+k")}
             </Text>
           </Button>
         </View>
@@ -542,6 +549,95 @@ function MainContent(props: MainContentProps) {
           backgroundColor: progressPct() >= 100 ? palette().emerald : palette().accent,
         }}
       />
+
+      {/* Direct update prompt banner when a newer GitHub tag is detected */}
+      {props.store.shouldPromptUpdate() ? (
+        <View
+          testID="update-prompt-banner"
+          style={{
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            backgroundColor: palette().accentSoft,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().accent,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 4,
+                backgroundColor: palette().accent,
+              }}
+            />
+            <Text
+              testID="update-banner-text"
+              style={{
+                fontSize: 11,
+                fontWeight: "600",
+                color: palette().textPrimary,
+                numberOfLines: 1,
+              }}
+            >
+              {msg().store.updateBannerText(
+                props.store.shouldPromptUpdate()!.latestTag,
+                props.store.shouldPromptUpdate()!.currentVersion,
+              )}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Button
+              testID="update-now-btn"
+              onPress={() => void props.store.openUpdateDownload()}
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: 6,
+                backgroundColor: palette().accent,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
+                {msg().store.updateNowBtn}
+              </Text>
+            </Button>
+            <Button
+              testID="update-skip-btn"
+              onPress={() => props.store.skipUpdateVersion()}
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 3,
+                borderRadius: 6,
+                backgroundColor: palette().surfaceMuted,
+                borderWidth: 1,
+                borderColor: palette().border,
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: "500", color: palette().textSecondary }}>
+                {msg().store.updateSkipBtn}
+              </Text>
+            </Button>
+            <Button
+              testID="update-later-btn"
+              onPress={() => props.store.dismissUpdatePrompt()}
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 3,
+                borderRadius: 6,
+                backgroundColor: "transparent",
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: "500", color: palette().textMuted }}>
+                {msg().store.updateLaterBtn}
+              </Text>
+            </Button>
+          </View>
+        </View>
+      ) : null}
 
       {/* Main Stage Body */}
       <View style={{ flex: 1 }}>
@@ -667,19 +763,19 @@ function MainContent(props: MainContentProps) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {props.store.activeView() === "practice" ? (
             <>
-              <ShortcutPill keys={safeKeyLabel("tab", "Tab")} label={msg().footer.audio} />
+              <ShortcutPill keys={safeKeyLabel("tab")} label={msg().footer.audio} />
               <HairlineDivider />
-              <ShortcutPill keys={safeKeyLabel("alt+h", "⌥H")} label={msg().footer.hint} />
+              <ShortcutPill keys={safeKeyLabel("alt+h")} label={msg().footer.hint} />
               <HairlineDivider />
-              <ShortcutPill keys={compactKey("mod+enter")} label={msg().footer.skip} />
+              <ShortcutPill keys={safeKeyLabel("mod+enter")} label={msg().footer.skip} />
               <HairlineDivider />
-              <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label={msg().footer.actions} />
+              <ShortcutPill keys={safeKeyLabel("mod+k")} label={msg().footer.actions} />
             </>
           ) : (
             <>
-              <ShortcutPill keys={safeKeyLabel("escape", "Esc")} label={msg().footer.backToPractice} />
+              <ShortcutPill keys={safeKeyLabel("escape")} label={msg().footer.backToPractice} />
               <HairlineDivider />
-              <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label={msg().footer.commands} />
+              <ShortcutPill keys={safeKeyLabel("mod+k")} label={msg().footer.commands} />
             </>
           )}
         </View>
@@ -765,7 +861,7 @@ function VocaApp() {
         store.shortcutError.set(null);
         if (explicitUserAction) {
           store.showToast(
-            store.messages().app.shortcutUpdated(safeKeyLabel(trimmed, trimmed)),
+            store.messages().app.shortcutUpdated(safeKeyLabel(trimmed)),
             "success",
           );
         }
@@ -831,6 +927,7 @@ function VocaApp() {
     const remindersOn = store.settings().remindersEnabled;
     const lang = store.language();
     const trayMsg = store.messages().tray;
+    const pendingUpdate = store.availableUpdate();
     const goalHit = sess.todayCompleted >= sess.dailyGoal && sess.dailyGoal > 0;
 
     const deckSubmenu: MenuItem[] = deckList.map((deck) => ({
@@ -879,6 +976,21 @@ function VocaApp() {
             checked: remindersOn,
             onSelect: () => store.updateSettings({ remindersEnabled: !remindersOn }),
           },
+          pendingUpdate
+            ? {
+                label: trayMsg.updateAvailable(pendingUpdate.latestTag),
+                onSelect: () => {
+                  showMainWindow("practice");
+                  void store.openUpdateDownload();
+                },
+              }
+            : {
+                label: trayMsg.checkUpdates,
+                onSelect: () => {
+                  showMainWindow("settings");
+                  void store.checkForUpdates(true);
+                },
+              },
           { type: "separator" },
           {
             label: trayMsg.quit,

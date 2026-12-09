@@ -44,6 +44,8 @@ export interface VocaSettings {
   quietEndHour: number;
   showPhonetic: boolean;
   showExample: boolean;
+  autoCheckUpdates: boolean;
+  skippedUpdateTag: string | null;
 }
 
 export interface ModeMeta {

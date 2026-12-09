@@ -128,6 +128,22 @@ export function CommandPalette(props: CommandPaletteProps) {
         keywords: ["weakness", "drill", "keys", "弱点", "特训"],
         group: m.groupActions,
       },
+      ...(props.store.availableUpdate()
+        ? [
+            {
+              id: "action:open_update",
+              label: m.openUpdate(props.store.availableUpdate()!.latestTag),
+              keywords: ["update", "upgrade", "download", "release", "tag", "更新", "升级", "下载"],
+              group: m.groupActions,
+            },
+          ]
+        : []),
+      {
+        id: "action:check_updates",
+        label: m.checkUpdates,
+        keywords: ["update", "version", "tag", "release", "check", "更新", "版本", "检查更新"],
+        group: m.groupActions,
+      },
       {
         id: "view:stats",
         label: m.navStats,
@@ -275,6 +291,12 @@ export function CommandPalette(props: CommandPaletteProps) {
         break;
       case "action:weakness_drill":
         props.store.startWeaknessDrill();
+        break;
+      case "action:check_updates":
+        void props.store.checkForUpdates(true);
+        break;
+      case "action:open_update":
+        void props.store.openUpdateDownload();
         break;
     }
   }

@@ -1,5 +1,6 @@
 import { reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
+import { defaultGlobalShortcut } from "../settings";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
 import type {
@@ -100,7 +101,7 @@ export function SettingsView(props: SettingsViewProps) {
             testID="global-shortcut-input"
             value={shortcutDraft()}
             onChange={(e) => shortcutDraft.set(e.value)}
-            placeholder={msg().globalShortcutPlaceholder}
+            placeholder={msg().globalShortcutPlaceholder(defaultGlobalShortcut())}
             style={{
               flex: 1,
               height: 30,
@@ -113,6 +114,7 @@ export function SettingsView(props: SettingsViewProps) {
               fontSize: 12,
             }}
           />
+          <HintBadge label={compactKey(shortcutDraft().trim() || defaultGlobalShortcut())} />
           <Button
             testID="apply-shortcut-btn"
             onPress={() => void props.onApplyGlobalShortcut(shortcutDraft().trim())}
@@ -662,6 +664,115 @@ export function SettingsView(props: SettingsViewProps) {
         <Text style={{ fontSize: 10, color: palette().textMuted }}>
           {msg().dbPathLabel(props.store.session().dbPath)}
         </Text>
+      </View>
+
+      {/* Software Updates (GitHub Tag Check) */}
+      <View
+        testID="updates-section"
+        style={{
+          padding: 12,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: props.store.availableUpdate() ? palette().accent : palette().border,
+          backgroundColor: palette().surface,
+          gap: 10,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <View style={{ gap: 2 }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
+              {msg().updatesSection}
+            </Text>
+            <Text testID="current-version-text" style={{ fontSize: 11, color: palette().textMuted }}>
+              {msg().updatesCurrentVersion(props.store.currentVersion())}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {props.store.availableUpdate() ? (
+              <Button
+                testID="settings-open-update-btn"
+                onPress={() => void props.store.openUpdateDownload()}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 7,
+                  backgroundColor: palette().accent,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
+                  {msg().updatesOpenBtn(props.store.availableUpdate()!.latestTag)}
+                </Text>
+              </Button>
+            ) : null}
+            <Button
+              testID="check-update-btn"
+              disabled={props.store.updateStatus() === "checking"}
+              onPress={() => void props.store.checkForUpdates(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 7,
+                backgroundColor: palette().surfaceMuted,
+                borderWidth: 1,
+                borderColor: palette().border,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
+                {props.store.updateStatus() === "checking"
+                  ? msg().updatesCheckingBtn
+                  : msg().updatesCheckBtn}
+              </Text>
+              <HintBadge label="U" />
+            </Button>
+          </View>
+        </View>
+
+        {props.store.updateStatus() === "available" && props.store.availableUpdate() ? (
+          <Text testID="update-status-text" style={{ fontSize: 11, fontWeight: "600", color: palette().accent }}>
+            {msg().updatesStatusAvailable(props.store.availableUpdate()!.latestTag)}
+          </Text>
+        ) : props.store.updateStatus() === "up-to-date" ? (
+          <Text testID="update-status-text" style={{ fontSize: 11, color: palette().emerald }}>
+            {msg().updatesStatusUpToDate(props.store.currentVersion())}
+          </Text>
+        ) : props.store.updateStatus() === "error" && props.store.updateError() ? (
+          <Text testID="update-status-text" style={{ fontSize: 11, color: palette().amber }}>
+            {msg().updatesStatusError(props.store.updateError()!)}
+          </Text>
+        ) : null}
+
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
+            <Text style={{ fontSize: 12, color: palette().textPrimary }}>
+              {msg().updatesAutoCheckTitle}
+            </Text>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>
+              {msg().updatesAutoCheckDesc}
+            </Text>
+          </View>
+          <Switch
+            testID="auto-update-switch"
+            checked={cfg().autoCheckUpdates}
+            onChange={(e) => props.store.updateSettings({ autoCheckUpdates: e.checked })}
+            trackStyle={{
+              width: 38,
+              height: 22,
+              borderRadius: 11,
+              padding: 2,
+              backgroundColor: cfg().autoCheckUpdates ? palette().accent : palette().slotUnderline,
+            }}
+            thumbStyle={{
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: "#ffffff",
+              transform: [{ translateX: cfg().autoCheckUpdates ? 16 : 0 }],
+            }}
+          />
+        </View>
       </View>
     </Scroll>
   );

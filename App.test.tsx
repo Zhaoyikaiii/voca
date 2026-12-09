@@ -10,6 +10,11 @@ const DEFAULT_AUDIO_NETWORK = {
     headers: { "content-type": "audio/mpeg" },
     body: "RIFF" + "0".repeat(120),
   },
+  "https://api.github.com/repos/Zhaoyikaiii/voca/tags*": {
+    status: 200,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify([{ name: "v1.0.0" }]),
+  },
 };
 
 function tempDbPath(tag: string): string {
@@ -43,6 +48,7 @@ afterAll(async () => {
 });
 
 async function openVoca(options?: {
+  platform?: "macos" | "windows" | "linux";
   dbPath?: string;
   storage?: Record<string, string>;
   clipboard?: string;
@@ -55,7 +61,7 @@ async function openVoca(options?: {
     "voca.dbPath": dbPath,
   };
   const app = await open("./App.tsx", {
-    platform: "macos",
+    platform: options?.platform ?? "macos",
     width: 680,
     height: 460,
     storage,
@@ -525,4 +531,91 @@ test("disabling autoPlayOnCard persists and suppresses auto-play on startup, com
   await second.app.waitUntil(() =>
     second.app.audio().some((call) => call.command === "open" && call.src.includes("efficient")),
   );
+});
+
+test("checks GitHub tags on startup, prompts user on newer tag, and persists skipped tag", async () => {
+  const dbPath = tempDbPath("update_available");
+  const updateNetwork = {
+    ...DEFAULT_AUDIO_NETWORK,
+    "https://api.github.com/repos/Zhaoyikaiii/voca/tags*": {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify([
+        { name: "v1.0.0" },
+        { name: "v1.2.0-beta.1" },
+        { name: "v1.2.0" },
+        { name: "v1.1.5" },
+      ]),
+    },
+  };
+
+  const first = await openVoca({ dbPath, network: updateNetwork });
+  await first.app.waitFor("id:update-prompt-banner");
+  expect(first.app.texts().some((text) => text.includes("v1.2.0"))).toBe(true);
+  expect(first.app.shows("id:update-now-btn")).toBe(true);
+
+  await first.app.press("id:update-skip-btn");
+  await first.app.waitUntil(() => !first.app.shows("id:update-prompt-banner"));
+  const persistedStorage = first.app.storage();
+  first.app.dispose();
+
+  // Restart with the same latest tag skipped: banner stays suppressed automatically.
+  const second = await openVoca({
+    dbPath,
+    storage: persistedStorage,
+    network: updateNetwork,
+  });
+  await second.app.keyboard.press("mod+4");
+  await second.app.waitFor("id:updates-section");
+  expect(second.app.shows("id:update-prompt-banner")).toBe(false);
+
+  // Manual check in Settings explicitly surfaces the update prompt again.
+  await second.app.press("id:check-update-btn");
+  await second.app.waitFor("id:update-prompt-banner");
+  expect(second.app.shows("id:settings-open-update-btn")).toBe(true);
+});
+
+test("reports up-to-date status on manual update check when latest tag matches current version", async () => {
+  const { app } = await openVoca({ dbPath: tempDbPath("update_uptodate") });
+
+  await app.keyboard.press("mod+4");
+  await app.waitFor("id:updates-section");
+  expect(app.shows("id:update-prompt-banner")).toBe(false);
+
+  await app.press("id:check-update-btn");
+  await app.waitFor("id:update-status-text");
+  expect(app.texts().some((text) => text.includes("已是最新版本"))).toBe(true);
+});
+
+test("renders platform-native shortcut icons on macOS vs Windows", async () => {
+  const mac = await openVoca({ platform: "macos", dbPath: tempDbPath("keys_mac") });
+  const macTexts = mac.app.texts();
+  expect(macTexts).toContain("⌘K");
+  expect(macTexts).toContain("⌘1");
+  expect(macTexts).toContain("⌘P");
+  expect(macTexts).toContain("⌘D");
+  expect(macTexts).toContain("⌘E");
+  expect(macTexts).toContain("⌘↵");
+  expect(macTexts).toContain("⌥D");
+  expect(macTexts).toContain("⌥M");
+  expect(macTexts).toContain("⌥H");
+  mac.app.dispose();
+
+  const win = await openVoca({ platform: "windows", dbPath: tempDbPath("keys_win") });
+  const winTexts = win.app.texts();
+  expect(winTexts).toContain("Ctrl+K");
+  expect(winTexts).toContain("Ctrl+1");
+  expect(winTexts).toContain("Ctrl+P");
+  expect(winTexts).toContain("Ctrl+D");
+  expect(winTexts).toContain("Ctrl+E");
+  expect(winTexts).toContain("Ctrl+Enter");
+  expect(winTexts).toContain("Alt+D");
+  expect(winTexts).toContain("Alt+M");
+  expect(winTexts).toContain("Alt+H");
+  // Ensure no macOS glyphs or caret notation leak onto Windows UI.
+  const macGlyphRe = /[⌘⌥⇧⌃⌫↵^]/;
+  for (const text of winTexts) {
+    expect(macGlyphRe.test(text)).toBe(false);
+  }
+  win.app.dispose();
 });

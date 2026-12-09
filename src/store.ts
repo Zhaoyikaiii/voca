@@ -40,6 +40,15 @@ import {
   type ToastNotice,
   type VocaSettings,
 } from "./types";
+import {
+  checkLatestTagUpdate,
+  getCurrentAppVersion,
+  GITHUB_RELEASES_URL,
+  openUpdateUrl,
+  type UpdateCheckResult,
+  type UpdateInfo,
+  type UpdateStatus,
+} from "./updater";
 
 export interface QueueEntry {
   card: WordCard;
@@ -151,6 +160,14 @@ export function createVocaStore() {
   const shortcutError = signal<string | null>(null);
   const toast = signal<ToastNotice | null>(null);
 
+  const currentVersion = signal(getCurrentAppVersion());
+  const updateStatus = signal<UpdateStatus>("idle");
+  const availableUpdate = signal<UpdateInfo | null>(null);
+  const updateBannerDismissed = signal(false);
+  const updateError = signal<string | null>(null);
+  const lastUpdateCheckAt = signal<number | null>(null);
+  let updateCheckInFlight: Promise<UpdateCheckResult> | null = null;
+
   let keyEventsBuffer: KeyEventInput[] = [];
   let wordStartedAt = 0;
   let lastKeyAt = 0;
@@ -180,6 +197,17 @@ export function createVocaStore() {
   const activeDeckName = (): string => {
     const found = decks().find((item) => item.id === activeDeckId());
     return localizeDeckName(activeDeckId(), found ? found.name : activeDeckId(), language());
+  };
+
+  const shouldPromptUpdate = (): UpdateInfo | null => {
+    const info = availableUpdate();
+    if (!info || updateBannerDismissed()) {
+      return null;
+    }
+    if (settings().skippedUpdateTag === info.latestTag) {
+      return null;
+    }
+    return info;
   };
 
   function showToast(message: string, tone: ToastNotice["tone"] = "info", durationMs = 2600): void {
@@ -378,6 +406,9 @@ export function createVocaStore() {
         return;
       }
       maybeAutoPlayCurrentWord();
+      if (loadedSettings.autoCheckUpdates) {
+        void checkForUpdates(false);
+      }
     } catch (err) {
       bootError.set(err instanceof Error ? err.message : String(err));
       ready.set(true);
@@ -1139,6 +1170,122 @@ export function createVocaStore() {
     }
   }
 
+  async function notifyUpdateAvailable(info: UpdateInfo): Promise<void> {
+    if (disposed || isWithinQuietHours(settings())) {
+      return;
+    }
+    try {
+      const perm = await Notifications.permission();
+      if (perm !== "granted") {
+        return;
+      }
+      await Notifications.show({
+        id: "voca-update-available",
+        title: messages().store.updateNotifTitle,
+        body: messages().store.updateNotifBody(info.latestTag, info.currentVersion),
+      });
+    } catch {
+      // Ignore notification errors in environments without notification support.
+    }
+  }
+
+  async function checkForUpdates(manual = false): Promise<UpdateCheckResult> {
+    if (updateCheckInFlight) {
+      return updateCheckInFlight;
+    }
+    updateStatus.set("checking");
+    updateError.set(null);
+
+    const run = (async (): Promise<UpdateCheckResult> => {
+      const result = await checkLatestTagUpdate({ currentVersion: currentVersion() });
+      if (disposed) {
+        return result;
+      }
+      lastUpdateCheckAt.set(result.checkedAt);
+
+      if (result.status === "available" && result.latestTag && result.latestVersion) {
+        const info: UpdateInfo = {
+          currentVersion: result.currentVersion,
+          latestTag: result.latestTag,
+          latestVersion: result.latestVersion,
+          releaseUrl: result.releaseUrl,
+          checkedAt: result.checkedAt,
+        };
+        batch(() => {
+          availableUpdate.set(info);
+          updateStatus.set("available");
+          updateError.set(null);
+        });
+        if (manual) {
+          updateBannerDismissed.set(false);
+          if (settings().skippedUpdateTag === info.latestTag) {
+            updateSettings({ skippedUpdateTag: null });
+          }
+          showToast(messages().store.updateAvailableToast(info.latestTag), "success", 3600);
+        } else if (settings().skippedUpdateTag !== info.latestTag) {
+          updateBannerDismissed.set(false);
+          void notifyUpdateAvailable(info);
+        }
+      } else if (result.status === "up-to-date") {
+        batch(() => {
+          availableUpdate.set(null);
+          updateStatus.set("up-to-date");
+          updateError.set(null);
+        });
+        if (manual) {
+          showToast(messages().store.updateUpToDateToast(result.currentVersion), "info");
+        }
+      } else {
+        const reason = result.errorMessage ?? "Network error";
+        batch(() => {
+          updateStatus.set("error");
+          updateError.set(reason);
+        });
+        if (manual) {
+          showToast(messages().store.updateCheckFailedToast(reason), "warning", 3200);
+        }
+      }
+      return result;
+    })();
+
+    updateCheckInFlight = run;
+    try {
+      return await run;
+    } finally {
+      if (updateCheckInFlight === run) {
+        updateCheckInFlight = null;
+      }
+    }
+  }
+
+  async function openUpdateDownload(): Promise<void> {
+    const info = availableUpdate();
+    const targetUrl = info?.releaseUrl ?? GITHUB_RELEASES_URL;
+    const opened = await openUpdateUrl(targetUrl);
+    if (opened) {
+      showToast(
+        messages().store.updateOpeningToast(info?.latestTag ?? "GitHub Releases"),
+        "success",
+      );
+    } else {
+      showToast(messages().store.updateOpenFailedToast, "warning");
+    }
+  }
+
+  function dismissUpdatePrompt(): void {
+    updateBannerDismissed.set(true);
+  }
+
+  function skipUpdateVersion(tag?: string): void {
+    const target = tag ?? availableUpdate()?.latestTag ?? null;
+    if (!target) {
+      return;
+    }
+    updateSettings({ skippedUpdateTag: target });
+    updateBannerDismissed.set(true);
+    showToast(messages().store.updateSkippedToast(target), "info");
+  }
+
   function openView(view: AppView): void {
     if (view === "stats") {
       refreshStats();
@@ -1243,6 +1390,12 @@ export function createVocaStore() {
     clipboardCandidate,
     shortcutError,
     toast,
+    currentVersion,
+    updateStatus,
+    availableUpdate,
+    updateError,
+    lastUpdateCheckAt,
+    shouldPromptUpdate,
     currentEntry,
     currentCard,
     effectiveStep,
@@ -1280,6 +1433,10 @@ export function createVocaStore() {
     refreshMeta,
     refreshStats,
     sendMicroReviewNotification,
+    checkForUpdates,
+    openUpdateDownload,
+    dismissUpdatePrompt,
+    skipUpdateVersion,
     openView,
     openPalette,
     closePalette,

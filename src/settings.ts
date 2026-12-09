@@ -31,6 +31,8 @@ export function createDefaultSettings(): VocaSettings {
     quietEndHour: 8,
     showPhonetic: true,
     showExample: true,
+    autoCheckUpdates: true,
+    skippedUpdateTag: null,
   };
 }
 
@@ -45,7 +47,22 @@ export async function loadSettings(): Promise<VocaSettings> {
     const language: AppLanguage = parsed.language === "en" ? "en" : "zh";
     const autoPlayOnCard =
       typeof parsed.autoPlayOnCard === "boolean" ? parsed.autoPlayOnCard : defaults.autoPlayOnCard;
-    return { ...defaults, ...parsed, language, autoPlayOnCard };
+    const autoCheckUpdates =
+      typeof parsed.autoCheckUpdates === "boolean"
+        ? parsed.autoCheckUpdates
+        : defaults.autoCheckUpdates;
+    const skippedUpdateTag =
+      typeof parsed.skippedUpdateTag === "string" && parsed.skippedUpdateTag.trim().length > 0
+        ? parsed.skippedUpdateTag.trim()
+        : null;
+    return {
+      ...defaults,
+      ...parsed,
+      language,
+      autoPlayOnCard,
+      autoCheckUpdates,
+      skippedUpdateTag,
+    };
   } catch {
     return defaults;
   }

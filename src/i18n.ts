@@ -47,6 +47,8 @@ export interface Messages {
     openStats: string;
     captureClipboard: string;
     reminders: string;
+    checkUpdates: string;
+    updateAvailable: (tag: string) => string;
     quit: string;
   };
   modes: Record<PracticeMode, { label: string; shortLabel: string; description: string }>;
@@ -164,7 +166,7 @@ export interface Messages {
     langEn: string;
     langZh: string;
     globalShortcutLabel: string;
-    globalShortcutPlaceholder: string;
+    globalShortcutPlaceholder: (example: string) => string;
     applyBtn: string;
     pinTitle: string;
     pinDesc: string;
@@ -201,6 +203,16 @@ export interface Messages {
     everyMin: (min: number) => string;
     quietHours: (on: boolean) => string;
     testNotifBtn: string;
+    updatesSection: string;
+    updatesCurrentVersion: (version: string) => string;
+    updatesAutoCheckTitle: string;
+    updatesAutoCheckDesc: string;
+    updatesCheckBtn: string;
+    updatesCheckingBtn: string;
+    updatesStatusAvailable: (tag: string) => string;
+    updatesStatusUpToDate: (version: string) => string;
+    updatesStatusError: (reason: string) => string;
+    updatesOpenBtn: (tag: string) => string;
     dbPathLabel: (path: string) => string;
   };
   palette: {
@@ -230,6 +242,8 @@ export interface Messages {
     disableMicroCycle: string;
     enableMicroCycle: string;
     weaknessDrill: string;
+    checkUpdates: string;
+    openUpdate: (tag: string) => string;
     navStats: string;
     navDecks: string;
     navSettings: string;
@@ -272,6 +286,18 @@ export interface Messages {
     autoPlayOnCardDisabled: string;
     microCycleEnabled: string;
     microCycleDisabled: string;
+    updateBannerText: (latestTag: string, currentVersion: string) => string;
+    updateNowBtn: string;
+    updateSkipBtn: string;
+    updateLaterBtn: string;
+    updateAvailableToast: (tag: string) => string;
+    updateUpToDateToast: (version: string) => string;
+    updateCheckFailedToast: (reason: string) => string;
+    updateOpeningToast: (tag: string) => string;
+    updateOpenFailedToast: string;
+    updateSkippedToast: (tag: string) => string;
+    updateNotifTitle: string;
+    updateNotifBody: (latestTag: string, currentVersion: string) => string;
   };
 }
 
@@ -323,6 +349,8 @@ const EN_MESSAGES: Messages = {
     openStats: "Open Analytics",
     captureClipboard: "Capture Clipboard Word",
     reminders: "Micro-Review Reminders",
+    checkUpdates: "Check for Updates…",
+    updateAvailable: (tag) => `Update Available (${tag})…`,
     quit: "Quit Voca",
   },
   modes: {
@@ -484,7 +512,7 @@ const EN_MESSAGES: Messages = {
     langEn: "English",
     langZh: "中文",
     globalShortcutLabel: "Global Shortcut",
-    globalShortcutPlaceholder: "e.g. mod+shift+k",
+    globalShortcutPlaceholder: (example) => `e.g. ${example}`,
     applyBtn: "Apply",
     pinTitle: "Pin Popup Window",
     pinDesc: "Auto-hide on blur when off (Raycast mode); stay floating when on",
@@ -522,6 +550,16 @@ const EN_MESSAGES: Messages = {
     everyMin: (min) => `Every ${min}m`,
     quietHours: (on) => `Quiet: ${on ? "23–08" : "Off"}`,
     testNotifBtn: "Test Alert",
+    updatesSection: "Software Updates",
+    updatesCurrentVersion: (version) => `Current version: v${version}`,
+    updatesAutoCheckTitle: "Auto-check updates on launch",
+    updatesAutoCheckDesc: "Check GitHub release tags on startup and prompt when a newer version is available",
+    updatesCheckBtn: "Check for Updates",
+    updatesCheckingBtn: "Checking…",
+    updatesStatusAvailable: (tag) => `New version available: ${tag}`,
+    updatesStatusUpToDate: (version) => `Up to date (v${version})`,
+    updatesStatusError: (reason) => `Update check failed (${reason})`,
+    updatesOpenBtn: (tag) => `Update to ${tag}`,
     dbPathLabel: (path) => `SQLite database: ${path}`,
   },
   palette: {
@@ -551,6 +589,8 @@ const EN_MESSAGES: Messages = {
     disableMicroCycle: "Disable 3-step new-word micro-cycle",
     enableMicroCycle: "Enable 3-step new-word micro-cycle (Copy → Dictation → Recheck)",
     weaknessDrill: "Generate 20-word weakness drill",
+    checkUpdates: "Check for updates (GitHub tags)",
+    openUpdate: (tag) => `Update available: download ${tag}`,
     navStats: "Open Analytics & Keystroke Heatmap",
     navDecks: "Decks & Import / Export (JSON / CSV / MD / .apkg)",
     navSettings: "Preferences (Language / Shortcuts / Audio / Reminders)",
@@ -597,6 +637,20 @@ const EN_MESSAGES: Messages = {
     autoPlayOnCardDisabled: "Disabled auto-play on word appear",
     microCycleEnabled: "Enabled 3-step new-word micro-cycle",
     microCycleDisabled: "Disabled 3-step new-word micro-cycle",
+    updateBannerText: (latestTag, currentVersion) =>
+      `New version ${latestTag} available (current v${currentVersion})`,
+    updateNowBtn: "Update Now",
+    updateSkipBtn: "Skip",
+    updateLaterBtn: "Later",
+    updateAvailableToast: (tag) => `New version ${tag} is available!`,
+    updateUpToDateToast: (version) => `Voca v${version} is already up to date`,
+    updateCheckFailedToast: (reason) => `Update check failed: ${reason}`,
+    updateOpeningToast: (tag) => `Opened update page for ${tag}`,
+    updateOpenFailedToast: "Unable to open browser for update link",
+    updateSkippedToast: (tag) => `Skipped update ${tag}`,
+    updateNotifTitle: "Voca · Update Available",
+    updateNotifBody: (latestTag, currentVersion) =>
+      `New version ${latestTag} is available (current v${currentVersion}). Open Voca to update.`,
   },
 };
 
@@ -648,6 +702,8 @@ const ZH_MESSAGES: Messages = {
     openStats: "打开统计看板",
     captureClipboard: "剪贴板速收生词",
     reminders: "微复习提醒",
+    checkUpdates: "检查更新…",
+    updateAvailable: (tag) => `发现新版本 (${tag}) — 立即更新`,
     quit: "退出 Voca",
   },
   modes: {
@@ -809,7 +865,7 @@ const ZH_MESSAGES: Messages = {
     langEn: "English",
     langZh: "中文",
     globalShortcutLabel: "全局唤起快捷键",
-    globalShortcutPlaceholder: "例如 mod+shift+k",
+    globalShortcutPlaceholder: (example) => `例如 ${example}`,
     applyBtn: "应用",
     pinTitle: "置顶钉住浮窗",
     pinDesc: "关闭时失去焦点自动收起（Raycast 模式），开启后置顶连续练习",
@@ -847,6 +903,16 @@ const ZH_MESSAGES: Messages = {
     everyMin: (min) => `每 ${min} 分钟`,
     quietHours: (on) => `专注静默：${on ? "23-8点" : "关"}`,
     testNotifBtn: "测试通知",
+    updatesSection: "版本与自动更新",
+    updatesCurrentVersion: (version) => `当前版本：v${version}`,
+    updatesAutoCheckTitle: "启动时自动检查更新",
+    updatesAutoCheckDesc: "通过 GitHub Tag 检测新版本，有更新时直接提示",
+    updatesCheckBtn: "检查更新",
+    updatesCheckingBtn: "检查中…",
+    updatesStatusAvailable: (tag) => `发现新版本：${tag}`,
+    updatesStatusUpToDate: (version) => `已是最新版本（v${version}）`,
+    updatesStatusError: (reason) => `检查更新失败（${reason}）`,
+    updatesOpenBtn: (tag) => `前往更新 ${tag}`,
     dbPathLabel: (path) => `SQLite 词库路径：${path}`,
   },
   palette: {
@@ -877,6 +943,8 @@ const ZH_MESSAGES: Messages = {
     disableMicroCycle: "关闭新词三步微循环",
     enableMicroCycle: "开启新词三步微循环（跟打 → 默写 → 复检）",
     weaknessDrill: "生成 20 词弱点键位专项训练",
+    checkUpdates: "检查更新（通过 GitHub Tag）",
+    openUpdate: (tag) => `发现新版本 ${tag} · 立即前往更新`,
     navStats: "打开学习统计看板与键位热图",
     navDecks: "词书导入与备份导出（JSON / CSV / MD / .apkg）",
     navSettings: "偏好设置（语言 / 快捷键 / 音效 / 动效 / 提醒）",
@@ -921,6 +989,20 @@ const ZH_MESSAGES: Messages = {
     autoPlayOnCardDisabled: "已关闭题目出现时自动朗读",
     microCycleEnabled: "已开启新词三步微循环",
     microCycleDisabled: "已关闭新词三步微循环",
+    updateBannerText: (latestTag, currentVersion) =>
+      `发现新版本 ${latestTag}（当前 v${currentVersion}）`,
+    updateNowBtn: "立即更新",
+    updateSkipBtn: "跳过此版",
+    updateLaterBtn: "稍后",
+    updateAvailableToast: (tag) => `发现新版本 ${tag}，可立即更新`,
+    updateUpToDateToast: (version) => `当前已是最新版本（v${version}）`,
+    updateCheckFailedToast: (reason) => `检查更新失败：${reason}`,
+    updateOpeningToast: (tag) => `已在浏览器打开 ${tag} 更新页面`,
+    updateOpenFailedToast: "无法打开更新链接，请手动访问 GitHub Releases",
+    updateSkippedToast: (tag) => `已跳过版本 ${tag}`,
+    updateNotifTitle: "Voca · 发现新版本",
+    updateNotifBody: (latestTag, currentVersion) =>
+      `检测到新版本 ${latestTag}（当前 v${currentVersion}），点击打开 Voca 进行更新。`,
   },
 };
 
