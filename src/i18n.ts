@@ -191,9 +191,9 @@ export interface Messages {
     effectMinimal: string;
     effectSoft: string;
     effectStandard: string;
-    autoPlayLabel: string;
-    autoPlayOnCard: (on: boolean) => string;
-    autoPlayOnComplete: (on: boolean) => string;
+    autoPlayOnCardTitle: string;
+    autoPlayOnCardDesc: string;
+    autoPlayOnCompleteTitle: string;
     audioCacheStatus: (files: number, size: string, maxMb: number) => string;
     clearCacheBtn: string;
     remindersSection: string;
@@ -217,6 +217,8 @@ export interface Messages {
     captureClipboard: string;
     replayAudio: string;
     toggleAccent: (accent: Accent) => string;
+    disableAutoPlayOnCard: string;
+    enableAutoPlayOnCard: string;
     revealHint: string;
     skipWord: string;
     removeFavorite: string;
@@ -266,6 +268,8 @@ export interface Messages {
     notifSent: string;
     notifUnsupported: string;
     languageSwitched: (lang: AppLanguage) => string;
+    autoPlayOnCardEnabled: string;
+    autoPlayOnCardDisabled: string;
     microCycleEnabled: string;
     microCycleDisabled: string;
   };
@@ -507,9 +511,9 @@ const EN_MESSAGES: Messages = {
     effectMinimal: "Minimal",
     effectSoft: "Soft",
     effectStandard: "Standard",
-    autoPlayLabel: "Auto-Play Pronunciation",
-    autoPlayOnCard: (on) => `On Card: ${on ? "On" : "Off"}`,
-    autoPlayOnComplete: (on) => `On Complete: ${on ? "On" : "Off"}`,
+    autoPlayOnCardTitle: "Auto-play on word appear",
+    autoPlayOnCardDesc: "Pronounce each word automatically when it appears (Listening always plays)",
+    autoPlayOnCompleteTitle: "Auto-play after completion",
     audioCacheStatus: (files, size, maxMb) =>
       `Offline audio cache: ${files} ${files === 1 ? "file" : "files"} (${size} / ${maxMb} MB cap)`,
     clearCacheBtn: "Clear Cache",
@@ -534,6 +538,8 @@ const EN_MESSAGES: Messages = {
     captureClipboard: "Capture word from clipboard",
     replayAudio: "Replay current word pronunciation",
     toggleAccent: (accent) => `Toggle US / UK accent (Current: ${accent === "uk" ? "UK" : "US"})`,
+    disableAutoPlayOnCard: "Disable auto-play on word appear",
+    enableAutoPlayOnCard: "Enable auto-play on word appear",
     revealHint: "Reveal next letter hint",
     skipWord: "Skip current word and requeue",
     removeFavorite: "Remove current word from Personal Wordbook",
@@ -587,6 +593,8 @@ const EN_MESSAGES: Messages = {
     notifUnsupported: "System notifications are not supported in this environment",
     languageSwitched: (lang) =>
       lang === "en" ? "Language switched to English" : "Language switched to 中文",
+    autoPlayOnCardEnabled: "Enabled auto-play on word appear",
+    autoPlayOnCardDisabled: "Disabled auto-play on word appear",
     microCycleEnabled: "Enabled 3-step new-word micro-cycle",
     microCycleDisabled: "Disabled 3-step new-word micro-cycle",
   },
@@ -828,9 +836,9 @@ const ZH_MESSAGES: Messages = {
     effectMinimal: "极简",
     effectSoft: "柔和",
     effectStandard: "标准",
-    autoPlayLabel: "切词 / 完成后自动朗读",
-    autoPlayOnCard: (on) => `切词自动读：${on ? "开" : "关"}`,
-    autoPlayOnComplete: (on) => `完成巩固读：${on ? "开" : "关"}`,
+    autoPlayOnCardTitle: "题目出现时自动朗读",
+    autoPlayOnCardDesc: "新词或新题出现时自动播放发音（听音盲打始终自动朗读）",
+    autoPlayOnCompleteTitle: "完成拼写后巩固朗读",
     audioCacheStatus: (files, size, maxMb) =>
       `离线发音缓存：${files} 个文件（${size} / 上限 ${maxMb} MB）`,
     clearCacheBtn: "一键清理缓存",
@@ -856,6 +864,8 @@ const ZH_MESSAGES: Messages = {
     replayAudio: "重播当前单词发音",
     toggleAccent: (accent) =>
       `切换英音 / 美音（当前：${accent === "uk" ? "英音 UK" : "美音 US"}）`,
+    disableAutoPlayOnCard: "关闭题目出现时自动朗读",
+    enableAutoPlayOnCard: "开启题目出现时自动朗读",
     revealHint: "提示下一字母",
     skipWord: "跳过当前词并加入重练队列",
     removeFavorite: "从个人生词本移出当前词",
@@ -907,6 +917,8 @@ const ZH_MESSAGES: Messages = {
     notifUnsupported: "当前运行环境不支持系统通知",
     languageSwitched: (lang) =>
       lang === "en" ? "界面语言已切换为 English" : "界面语言已切换为中文",
+    autoPlayOnCardEnabled: "已开启题目出现时自动朗读",
+    autoPlayOnCardDisabled: "已关闭题目出现时自动朗读",
     microCycleEnabled: "已开启新词三步微循环",
     microCycleDisabled: "已关闭新词三步微循环",
   },
@@ -927,7 +939,7 @@ const MODE_ORDER: PracticeMode[] = [
 ];
 
 export function getMessages(lang: AppLanguage): Messages {
-  return MESSAGES_MAP[lang] ?? EN_MESSAGES;
+  return MESSAGES_MAP[lang] ?? ZH_MESSAGES;
 }
 
 export function localizeDeckName(deckId: string, fallbackName: string, lang: AppLanguage): string {

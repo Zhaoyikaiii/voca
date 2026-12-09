@@ -54,6 +54,26 @@ export function CommandPalette(props: CommandPaletteProps) {
         shortcut: "shift+tab",
       },
       {
+        id: "action:toggle_auto_play_on_card",
+        label: props.store.settings().autoPlayOnCard
+          ? m.disableAutoPlayOnCard
+          : m.enableAutoPlayOnCard,
+        keywords: [
+          "autoplay",
+          "auto play",
+          "pronounce",
+          "speak",
+          "audio",
+          "card",
+          "word",
+          "自动朗读",
+          "自动播音",
+          "出题",
+          "发音",
+        ],
+        group: m.groupActions,
+      },
+      {
         id: "action:hint",
         label: m.revealHint,
         keywords: ["hint", "reveal", "提示"],
@@ -217,6 +237,9 @@ export function CommandPalette(props: CommandPaletteProps) {
         break;
       case "action:toggle_accent":
         props.store.toggleAccentAndSpeak();
+        break;
+      case "action:toggle_auto_play_on_card":
+        props.store.toggleAutoPlayOnCard();
         break;
       case "action:hint":
         props.store.revealHint();

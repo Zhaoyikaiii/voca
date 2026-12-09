@@ -64,7 +64,7 @@ const MILESTONE_COMBOS = new Set([5, 10, 25, 50, 100]);
 const CJK_OR_FULLWIDTH_RE = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
 const EMPTY_SESSION: SessionState = {
-  activeDeckId: "programming",
+  activeDeckId: "cet4",
   activeMode: "dictation",
   currentWordId: null,
   dailyGoal: 20,
@@ -103,6 +103,7 @@ const EMPTY_CACHE: AudioCacheStatus = {
 export function createVocaStore() {
   let engine: VocabEngine | null = null;
   const soundEngine = new SoundEngine();
+  let disposed = false;
 
   const ready = signal(false);
   const bootError = signal<string | null>(null);
@@ -118,7 +119,7 @@ export function createVocaStore() {
   const audioCache = signal<AudioCacheStatus>(EMPTY_CACHE);
 
   const queue = signal<QueueEntry[]>([]);
-  const activeDeckId = signal("programming");
+  const activeDeckId = signal("cet4");
   const activeMode = signal<PracticeMode>("dictation");
 
   const typed = signal("");
@@ -289,6 +290,15 @@ export function createVocaStore() {
     }
   }
 
+  function maybeAutoPlayCurrentWord(force = false): void {
+    if (disposed || !engine || queue().length === 0) {
+      return;
+    }
+    if (force || activeMode() === "listening" || settings().autoPlayOnCard) {
+      void speakCurrentWord(undefined, true);
+    }
+  }
+
   function loadQueueFor(deckId: string, mode: PracticeMode, announceAudio = false): void {
     if (!engine) {
       return;
@@ -305,18 +315,7 @@ export function createVocaStore() {
     const headId = entries.length > 0 ? entries[0].card.id : null;
     persistCursor(deckId, mode, headId, session().combo);
     refreshMeta();
-
-    if (entries.length > 0 && (announceAudio || mode === "listening" || settings().autoPlayOnCard)) {
-      void speakCurrentWord();
-      if (network().online) {
-        soundEngine.prefetchQueue(
-          engine,
-          entries.slice(1, 6).map((item) => item.card),
-          settings().accent,
-          settings().audioCacheMaxMb,
-        );
-      }
-    }
+    maybeAutoPlayCurrentWord(announceAudio);
   }
 
   function resolveDbPath(storedDbPath: string | null): string | null {
@@ -339,6 +338,9 @@ export function createVocaStore() {
         loadSettings(),
         Storage.getItem(DB_PATH_STORAGE_KEY),
       ]);
+      if (disposed) {
+        return;
+      }
       settings.set(loadedSettings);
       applyThemePreference(loadedSettings.theme);
 
@@ -351,7 +353,7 @@ export function createVocaStore() {
       const restoredMode = normalizeMode(restoredSession.activeMode);
       const restoredDeck = restoredDecks.some((deck) => deck.id === restoredSession.activeDeckId)
         ? restoredSession.activeDeckId
-        : restoredDecks[0]?.id ?? "programming";
+        : restoredDecks[0]?.id ?? "cet4";
 
       const initialCards = engine.getPracticeQueue(restoredDeck, restoredMode, 60);
       const initialEntries = buildEntries(initialCards, restoredMode);
@@ -372,9 +374,10 @@ export function createVocaStore() {
       }
 
       await soundEngine.preload();
-      if (initialEntries.length > 0 && (restoredMode === "listening" || loadedSettings.autoPlayOnCard)) {
-        void speakCurrentWord();
+      if (disposed) {
+        return;
       }
+      maybeAutoPlayCurrentWord();
     } catch (err) {
       bootError.set(err instanceof Error ? err.message : String(err));
       ready.set(true);
@@ -414,6 +417,15 @@ export function createVocaStore() {
 
   function toggleLanguage(): void {
     setLanguage(settings().language === "en" ? "zh" : "en");
+  }
+
+  function toggleAutoPlayOnCard(): void {
+    const next = !settings().autoPlayOnCard;
+    updateSettings({ autoPlayOnCard: next });
+    showToast(
+      next ? messages().store.autoPlayOnCardEnabled : messages().store.autoPlayOnCardDisabled,
+      "info",
+    );
   }
 
   function setDailyGoal(goal: number): void {
@@ -470,6 +482,7 @@ export function createVocaStore() {
     cardTransitionSeq.update((seq) => seq + 1);
     persistCursor(activeDeckId(), "weakness", entries[0].card.id, session().combo);
     showToast(messages().store.weaknessStarted(cards.length), "success");
+    maybeAutoPlayCurrentWord();
     requestTypingFocus();
   }
 
@@ -497,6 +510,7 @@ export function createVocaStore() {
     persistCursor(target.deckId, activeMode(), target.id, session().combo);
     refreshMeta();
     showToast(messages().store.jumpedToWord(target.spelling), "info");
+    maybeAutoPlayCurrentWord();
     requestTypingFocus();
   }
 
@@ -702,6 +716,7 @@ export function createVocaStore() {
         }));
       });
       resetWordInputState();
+      maybeAutoPlayCurrentWord();
       return;
     }
 
@@ -802,10 +817,7 @@ export function createVocaStore() {
 
     resetWordInputState();
     refreshMeta();
-
-    if (nextQueue.length > 0 && (activeMode() === "listening" || currentSettings.autoPlayOnCard)) {
-      void speakCurrentWord();
-    }
+    maybeAutoPlayCurrentWord();
   }
 
   function overrideLastReview(ratingCode: number): void {
@@ -892,6 +904,7 @@ export function createVocaStore() {
     persistCursor(activeDeckId(), activeMode(), nextQueue[0].card.id, 0);
     refreshMeta();
     showToast(messages().store.wordSkipped(card.spelling), "warning");
+    maybeAutoPlayCurrentWord();
     requestTypingFocus();
   }
 
@@ -933,21 +946,29 @@ export function createVocaStore() {
     }
   }
 
-  async function speakCurrentWord(accentOverride?: Accent): Promise<void> {
+  async function speakCurrentWord(accentOverride?: Accent, silent = false): Promise<void> {
     const card = currentCard();
-    if (!card || !engine) {
+    const activeEngine = engine;
+    if (disposed || !card || !activeEngine) {
       return;
     }
     const currentSettings = settings();
     const accent = accentOverride ?? currentSettings.accent;
-    const played = await soundEngine.speakWord(engine, card, accent, currentSettings);
-    audioCache.set(engine.audioCacheStatus());
-    if (!played) {
+    const played = await soundEngine.speakWord(activeEngine, card, accent, currentSettings);
+    if (disposed || engine !== activeEngine) {
+      return;
+    }
+    try {
+      audioCache.set(activeEngine.audioCacheStatus());
+    } catch {
+      return;
+    }
+    if (!played && !silent) {
       showToast(messages().store.audioUnavailable(card.spelling), "warning", 2000);
     }
     if (network().online) {
       soundEngine.prefetchQueue(
-        engine,
+        activeEngine,
         queue()
           .slice(1, 6)
           .map((item) => item.card),
@@ -1014,6 +1035,7 @@ export function createVocaStore() {
         resetWordInputState();
         cardTransitionSeq.update((seq) => seq + 1);
         persistCursor(captured.deckId, "dictation", captured.id, session().combo);
+        maybeAutoPlayCurrentWord();
       }
       showToast(
         result.matchedBuiltin
@@ -1172,6 +1194,7 @@ export function createVocaStore() {
   }
 
   function dispose(): void {
+    disposed = true;
     if (toastTimer) clearTimeout(toastTimer);
     if (imeWarningTimer) clearTimeout(imeWarningTimer);
     if (errorFlashTimer) clearTimeout(errorFlashTimer);
@@ -1230,6 +1253,7 @@ export function createVocaStore() {
     updateSettings,
     setLanguage,
     toggleLanguage,
+    toggleAutoPlayOnCard,
     setDailyGoal,
     switchDeck,
     switchMode,
@@ -1283,6 +1307,6 @@ function normalizeMode(raw: string): PracticeMode {
   }
 }
 
-export function formatRatingLabel(label: string, lang: AppLanguage = "en"): string {
+export function formatRatingLabel(label: string, lang: AppLanguage = "zh"): string {
   return formatLocalizedRating(label, lang);
 }

@@ -18,7 +18,7 @@ use crate::models::{
 };
 
 const MS_PER_DAY: i64 = 86_400_000;
-const DEFAULT_DECK_ID: &str = "programming";
+const DEFAULT_DECK_ID: &str = "cet4";
 const DEFAULT_MODE: &str = "dictation";
 const DEFAULT_DAILY_GOAL: u32 = 20;
 const WORD_CARD_COLUMNS: &str =
@@ -520,7 +520,7 @@ impl VocabDb {
                  LEFT JOIN words w ON w.deck_id = d.id
                  LEFT JOIN fsrs_cards c ON c.word_id = w.id
                  GROUP BY d.id
-                 ORDER BY CASE WHEN d.id = 'programming' THEN 0 WHEN d.id = 'personal' THEN 99 ELSE 1 END, d.created_at ASC",
+                 ORDER BY CASE WHEN d.id = 'cet4' THEN 0 WHEN d.id = 'personal' THEN 99 ELSE 1 END, d.created_at ASC",
             )
             .map_err(|err| format!("Failed to list decks: {err}"))?;
 
@@ -2124,6 +2124,38 @@ mod tests {
         let csv = db.export_deck("programming", "csv").unwrap();
         assert!(csv.content.starts_with("spelling,meaning_en,meaning_zh,"));
         assert!(csv.content.contains("step-by-step procedure for solving a problem"));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn new_db_defaults_to_cet4_first_while_existing_db_preserves_deck() {
+        let stamp = now_unix_ms();
+        let temp_dir =
+            std::env::temp_dir().join(format!("voca_default_cet4_{}_{}", std::process::id(), stamp));
+        let db_file = temp_dir.join("vocab.db");
+
+        {
+            let db = VocabDb::open(Some(&db_file)).unwrap();
+            let state = db.get_session_state().unwrap();
+            assert_eq!(state.active_deck_id, "cet4");
+
+            let decks = db.list_decks().unwrap();
+            assert!(!decks.is_empty());
+            assert_eq!(decks[0].id, "cet4");
+
+            db.save_session_cursor("programming", "dictation", None, 0)
+                .unwrap();
+        }
+
+        {
+            let reopened = VocabDb::open(Some(&db_file)).unwrap();
+            let state = reopened.get_session_state().unwrap();
+            assert_eq!(state.active_deck_id, "programming");
+
+            let decks = reopened.list_decks().unwrap();
+            assert_eq!(decks[0].id, "cet4");
+        }
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

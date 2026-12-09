@@ -1,25 +1,43 @@
-import { unlink } from "fs/promises";
+import { readdir, rmdir, unlink } from "fs/promises";
 import { afterAll, expect, open, test } from "nsh/test";
 
 let seq = 0;
-const createdDbs: string[] = [];
+const createdTempDirs: string[] = [];
 const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const DEFAULT_AUDIO_NETWORK = {
+  "https://dict.youdao.com/*": {
+    status: 200,
+    headers: { "content-type": "audio/mpeg" },
+    body: "RIFF" + "0".repeat(120),
+  },
+};
 
 function tempDbPath(tag: string): string {
   seq += 1;
-  const path = `/tmp/voca_e2e_${tag}_${Date.now()}_${seq}.db`;
-  createdDbs.push(path);
-  return path;
+  const dir = `/tmp/voca_e2e_${tag}_${Date.now()}_${seq}`;
+  createdTempDirs.push(dir);
+  return `${dir}/vocab.db`;
+}
+
+async function removeDirRecursive(dir: string): Promise<void> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const child = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      await removeDirRecursive(child);
+    } else {
+      await unlink(child);
+    }
+  }
+  await rmdir(dir);
 }
 
 afterAll(async () => {
-  for (const db of createdDbs) {
-    for (const suffix of ["", "-wal", "-shm"]) {
-      try {
-        await unlink(`${db}${suffix}`);
-      } catch {
-        // File may not exist.
-      }
+  for (const dir of createdTempDirs) {
+    try {
+      await removeDirRecursive(dir);
+    } catch {
+      // Directory may not exist.
     }
   }
 });
@@ -42,7 +60,7 @@ async function openVoca(options?: {
     height: 460,
     storage,
     clipboard: options?.clipboard ?? null,
-    network: options?.network ?? null,
+    network: options?.network ?? DEFAULT_AUDIO_NETWORK,
     modules: options?.modules ?? null,
   });
   await app.waitFor("id:typing-input");
@@ -55,17 +73,18 @@ test("popup window boots, practices words, and scales combo completion audio pit
   const winState = app.window("main").state();
   expect(winState).not.toBeNull();
   expect(winState?.visible).toBe(true);
-  expect(app.texts()).toContain("step-by-step procedure for solving a problem");
-  expect(app.texts()).toContain("Today 0 / 20");
+  expect(app.texts()).toContain("CET-4 核心词");
+  expect(app.texts()).toContain("实现；达到；取得");
+  expect(app.texts()).toContain("今日 0 / 20");
 
-  await app.type("id:typing-input", "algorithm");
-  await app.waitUntil(() => app.texts().includes("running independently without blocking the caller"));
-  expect(app.texts()).toContain("Today 1 / 20");
+  await app.type("id:typing-input", "achieve");
+  await app.waitUntil(() => app.texts().includes("相信；认为"));
+  expect(app.texts()).toContain("今日 1 / 20");
   expect(app.texts()).toContain("1x Combo");
 
-  await app.type("id:typing-input", "asynchronous");
-  await app.waitUntil(() => app.texts().includes("producing the same outcome when repeated"));
-  expect(app.texts()).toContain("Today 2 / 20");
+  await app.type("id:typing-input", "believe");
+  await app.waitUntil(() => app.texts().includes("收到；接收"));
+  expect(app.texts()).toContain("今日 2 / 20");
   expect(app.texts()).toContain("2x Combo");
 
   const completePlays = app
@@ -81,40 +100,38 @@ test("persists progress, cursor, and pin setting across full restart", async () 
   const dbPath = tempDbPath("restart");
 
   const first = await openVoca({ dbPath });
-  expect(first.app.texts()).toContain("step-by-step procedure for solving a problem");
+  expect(first.app.texts()).toContain("实现；达到；取得");
 
-  await first.app.type("id:typing-input", "algorithm");
-  await first.app.waitUntil(() =>
-    first.app.texts().includes("running independently without blocking the caller"),
-  );
+  await first.app.type("id:typing-input", "achieve");
+  await first.app.waitUntil(() => first.app.texts().includes("相信；认为"));
 
   await first.app.keyboard.press("mod+p");
-  await first.app.waitUntil(() => first.app.texts().includes("Pinned"));
+  await first.app.waitUntil(() => first.app.texts().includes("已钉住"));
   const persistedStorage = first.app.storage();
   first.app.dispose();
 
   const second = await openVoca({ dbPath, storage: persistedStorage });
-  expect(second.app.texts()).toContain("running independently without blocking the caller");
-  expect(second.app.texts()).not.toContain("step-by-step procedure for solving a problem");
-  expect(second.app.texts()).toContain("Today 1 / 20");
+  expect(second.app.texts()).toContain("相信；认为");
+  expect(second.app.texts()).not.toContain("实现；达到；取得");
+  expect(second.app.texts()).toContain("今日 1 / 20");
   expect(second.app.texts()).toContain("1x Combo");
-  expect(second.app.texts()).toContain("Pinned");
+  expect(second.app.texts()).toContain("已钉住");
 });
 
 test("guards against Chinese IME composition without corrupting typed characters", async () => {
   const { app } = await openVoca({ dbPath: tempDbPath("ime") });
 
-  await app.type("id:typing-input", "al");
-  expect(app.value("id:typing-input")).toBe("al");
+  await app.type("id:typing-input", "ac");
+  expect(app.value("id:typing-input")).toBe("ac");
 
-  await app.compose("id:typing-input", "suanfa");
+  await app.compose("id:typing-input", "shixian");
   await app.waitFor("id:ime-warning-capsule");
-  expect(app.value("id:typing-input")).toBe("al");
+  expect(app.value("id:typing-input")).toBe("ac");
 
   await app.compose("id:typing-input", "");
-  await app.type("id:typing-input", "gorithm");
-  await app.waitUntil(() => app.texts().includes("running independently without blocking the caller"));
-  expect(app.texts()).toContain("Today 1 / 20");
+  await app.type("id:typing-input", "hieve");
+  await app.waitUntil(() => app.texts().includes("相信；认为"));
+  expect(app.texts()).toContain("今日 1 / 20");
 });
 
 test("handles wrong key lock, plays error sound, and supports FSRS rating override", async () => {
@@ -129,10 +146,10 @@ test("handles wrong key lock, plays error sound, and supports FSRS rating overri
     .filter((call) => call.command === "play" && call.src.includes("error.wav"));
   expect(errorPlays.length).toBeGreaterThanOrEqual(1);
 
-  await app.type("id:typing-input", "algorithm");
+  await app.type("id:typing-input", "achieve");
   await app.waitFor("id:fsrs-override-bar");
   await app.press("id:fsrs-rate-2");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("Hard")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Hard 困难")));
 });
 
 test("opens Mod+K command palette, switches to cloze mode, and runs 3-step new-word micro-cycle", async () => {
@@ -141,11 +158,11 @@ test("opens Mod+K command palette, switches to cloze mode, and runs 3-step new-w
   await app.keyboard.press("mod+k");
   await app.waitFor("id:command-palette");
   await app.type("id:command-palette", "cloze");
-  await app.waitUntil(() => app.texts().includes("Cloze · Fill the blank word using sentence context"));
-  await app.press("Cloze · Fill the blank word using sentence context");
+  await app.waitUntil(() => app.texts().includes("例句填空 · 结合双语例句语境默写挖空词"));
+  await app.press("例句填空 · 结合双语例句语境默写挖空词");
   await app.waitFor("id:cloze-sentence");
   expect(app.texts().some((text) => text.includes("____"))).toBe(true);
-  expect(app.shows("id:cloze-translation")).toBe(false);
+  expect(app.shows("id:cloze-translation")).toBe(true);
 
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-view");
@@ -154,17 +171,17 @@ test("opens Mod+K command palette, switches to cloze mode, and runs 3-step new-w
   await app.keyboard.press("mod+k");
   await app.waitFor("id:command-palette");
   await app.type("id:command-palette", "dictation");
-  await app.waitUntil(() => app.texts().includes("Dictation · Spell from definition and phonetics"));
-  await app.press("Dictation · Spell from definition and phonetics");
+  await app.waitUntil(() => app.texts().includes("看义默写 · 看中文释义与音标盲拼单词"));
+  await app.press("看义默写 · 看中文释义与音标盲拼单词");
   await app.waitFor("id:micro-cycle-badge");
-  expect(app.texts()).toContain("1/3 · Copy");
+  expect(app.texts()).toContain("新词 1/3 · 跟打");
 
-  await app.type("id:typing-input", "algorithm");
-  await app.waitUntil(() => app.texts().includes("2/3 · Dictation"));
-  expect(app.texts()).toContain("step-by-step procedure for solving a problem");
+  await app.type("id:typing-input", "achieve");
+  await app.waitUntil(() => app.texts().includes("新词 2/3 · 默写"));
+  expect(app.texts()).toContain("实现；达到；取得");
 
-  await app.type("id:typing-input", "algorithm");
-  await app.waitUntil(() => app.texts().includes("running independently without blocking the caller"));
+  await app.type("id:typing-input", "achieve");
+  await app.waitUntil(() => app.texts().includes("相信；认为"));
 });
 
 test("captures clipboard word and imports custom markdown deck with export", async () => {
@@ -175,9 +192,9 @@ test("captures clipboard word and imports custom markdown deck with export", asy
 
   await app.keyboard.press("mod+k");
   await app.waitFor("id:command-palette");
-  expect(app.texts().some((text) => text.includes("Capture clipboard word: resilient"))).toBe(true);
-  await app.press("Capture clipboard word: resilient");
-  await app.waitUntil(() => app.texts().includes("1/3 · Copy"));
+  expect(app.texts().some((text) => text.includes("收录剪贴板生词：resilient"))).toBe(true);
+  await app.press("收录剪贴板生词：resilient");
+  await app.waitUntil(() => app.texts().includes("新词 1/3 · 跟打"));
 
   await app.press("id:nav-decks");
   await app.waitFor("id:decks-view");
@@ -189,25 +206,25 @@ test("captures clipboard word and imports custom markdown deck with export", asy
   );
   await app.press("id:submit-paste-import-btn");
   await app.waitUntil(() => app.texts().some((text) => text.includes("Cloud Native")));
-  expect(app.texts().some((text) => text.includes("2 words"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("共 2 词"))).toBe(true);
 });
 
 test("opens stats dashboard with ANSI keyboard heatmap and launches weakness drill", async () => {
   const { app } = await openVoca({ dbPath: tempDbPath("stats") });
 
-  await app.type("id:typing-input", "xalgorithm");
-  await app.waitUntil(() => app.texts().includes("running independently without blocking the caller"));
-  await app.type("id:typing-input", "asynchronous");
-  await app.waitUntil(() => app.texts().includes("producing the same outcome when repeated"));
+  await app.type("id:typing-input", "xachieve");
+  await app.waitUntil(() => app.texts().includes("相信；认为"));
+  await app.type("id:typing-input", "believe");
+  await app.waitUntil(() => app.texts().includes("收到；接收"));
 
   await app.keyboard.press("mod+2");
   await app.waitFor("id:stats-view");
   expect(app.shows("id:ansi-keyboard-heatmap")).toBe(true);
-  expect(app.texts()).toContain("Analytics & Keystroke Review");
+  expect(app.texts()).toContain("学习统计与键位复盘");
 
   await app.press("id:start-weakness-drill-btn");
   await app.waitFor("id:typing-input");
-  expect(app.texts()).toContain("Weakness Drill");
+  expect(app.texts()).toContain("弱点特训");
 });
 
 test("hides popup on Escape while staying tray-resident and reopens on system reopen", async () => {
@@ -221,20 +238,12 @@ test("hides popup on Escape while staying tray-resident and reopens on system re
   await app.reopen();
   await app.waitFor("id:typing-input");
   expect(app.window("main").state()?.visible).toBe(true);
-  expect(app.texts()).toContain("step-by-step procedure for solving a problem");
+  expect(app.texts()).toContain("实现；达到；取得");
 });
 
 test("replays pronunciation via Tab, toggles UK/US accent via Shift+Tab, and caches audio", async () => {
-  const dummyAudioBody = "RIFF" + "0".repeat(120);
   const { app } = await openVoca({
     dbPath: tempDbPath("audio_cache"),
-    network: {
-      "https://dict.youdao.com/*": {
-        status: 200,
-        headers: { "content-type": "audio/mpeg" },
-        body: dummyAudioBody,
-      },
-    },
   });
 
   await app.keyboard.press("tab");
@@ -243,34 +252,34 @@ test("replays pronunciation via Tab, toggles UK/US accent via Shift+Tab, and cac
   );
 
   await app.keyboard.press("shift+tab");
-  await app.waitUntil(() => app.texts().includes("UK"));
+  await app.waitUntil(() => app.texts().includes("英音"));
 
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-view");
   await app.press("id:clear-audio-cache-btn");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("Offline audio cache: 0 files")));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("离线发音缓存：0 个文件")));
 });
 
 test("edits word inline, bookmarks favorite, and exports JSON backup to clipboard", async () => {
   const { app } = await openVoca({ dbPath: tempDbPath("edit_export") });
 
   await app.press("id:favorite-btn");
-  await app.waitUntil(() => app.texts().includes("★ Saved"));
+  await app.waitUntil(() => app.texts().includes("★ 已收藏"));
 
   await app.press("id:edit-word-btn");
   await app.waitFor("id:word-editor-panel");
-  await app.clear("id:edit-meaning-en-input");
-  await app.type("id:edit-meaning-en-input", "custom algorithm definition");
+  await app.clear("id:edit-meaning-input");
+  await app.type("id:edit-meaning-input", "自定义四级释义");
   await app.press("id:save-word-edit-btn");
-  await app.waitUntil(() => app.texts().includes("custom algorithm definition"));
+  await app.waitUntil(() => app.texts().includes("自定义四级释义"));
 
   await app.press("id:nav-decks");
   await app.waitFor("id:decks-view");
-  await app.press("id:export-json-programming");
+  await app.press("id:export-json-cet4");
   await app.waitFor("id:export-preview-box");
   const exported = app.clipboard() ?? "";
-  expect(exported).toContain("algorithm");
-  expect(exported).toContain("custom algorithm definition");
+  expect(exported).toContain("achieve");
+  expect(exported).toContain("自定义四级释义");
 });
 
 test("surfaces explicit error in Settings when global shortcut registration is occupied", async () => {
@@ -289,7 +298,7 @@ test("surfaces explicit error in Settings when global shortcut registration is o
   await app.type("id:global-shortcut-input", "mod+shift+9");
   await app.press("id:apply-shortcut-btn");
   await app.waitFor("id:shortcut-error-banner");
-  expect(app.texts().some((text) => text.includes("Failed to register"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("注册失败"))).toBe(true);
 });
 
 test("boots cleanly on Windows without preset voca.dbPath in storage", async () => {
@@ -298,10 +307,11 @@ test("boots cleanly on Windows without preset voca.dbPath in storage", async () 
     width: 680,
     height: 460,
     storage: {},
+    network: DEFAULT_AUDIO_NETWORK,
   });
   await app.waitFor("id:typing-input");
-  expect(app.texts().some((text) => text.includes("Failed to initialize"))).toBe(false);
-  expect(app.texts()).toContain("step-by-step procedure for solving a problem");
+  expect(app.texts().some((text) => text.includes("初始化词库失败"))).toBe(false);
+  expect(app.texts()).toContain("实现；达到；取得");
 });
 
 test("shows default keycap hints and operates practice and stats controls purely via keyboard", async () => {
@@ -311,11 +321,11 @@ test("shows default keycap hints and operates practice and stats controls purely
   expect(app.shows("id:hint-tag-e")).toBe(true);
 
   await app.keyboard.press("mod+d");
-  await app.waitUntil(() => app.texts().includes("★ Saved"));
+  await app.waitUntil(() => app.texts().includes("★ 已收藏"));
   expect(app.value("id:typing-input")).toBe("");
 
   await app.keyboard.press("alt+m");
-  await app.waitUntil(() => app.texts().includes("Copy Typing"));
+  await app.waitUntil(() => app.texts().includes("看词跟打"));
 
   await app.keyboard.press("mod+e");
   await app.waitFor("id:word-editor-panel");
@@ -329,15 +339,28 @@ test("shows default keycap hints and operates practice and stats controls purely
   expect(app.shows("id:hint-tag-w")).toBe(true);
   await app.keyboard.press("w");
   await app.waitFor("id:typing-input");
-  expect(app.texts()).toContain("Weakness Drill");
+  expect(app.texts()).toContain("弱点特训");
 });
 
-test("defaults to pure English UI with zero CJK characters across primary views", async () => {
-  const { app } = await openVoca({ dbPath: tempDbPath("default_en") });
+test("defaults to Chinese UI and CET-4 deck, and switches cleanly to pure English UI", async () => {
+  const { app } = await openVoca({ dbPath: tempDbPath("default_zh_cet4") });
+
+  expect(app.texts()).toContain("CET-4 核心词");
+  expect(app.texts()).toContain("看义默写");
+  expect(app.texts()).toContain("实现；达到；取得");
+  expect(app.texts()).toContain("今日 0 / 20");
+
+  await app.keyboard.press("mod+4");
+  await app.waitFor("id:settings-view");
+  await app.keyboard.press("i");
+  await app.waitUntil(() => app.texts().includes("Preferences"));
+  await app.keyboard.press("escape");
+  await app.waitFor("id:typing-input");
 
   expect(app.texts().some((text) => CJK_RE.test(text))).toBe(false);
-  expect(app.texts()).toContain("Programming Core");
+  expect(app.texts()).toContain("CET-4 Core");
   expect(app.texts()).toContain("Dictation");
+  expect(app.texts()).toContain("successfully reach a goal through effort");
 
   await app.keyboard.press("mod+2");
   await app.waitFor("id:stats-view");
@@ -359,59 +382,57 @@ test("switches language live via Settings and CommandPalette and persists across
   expect(first.app.shows("id:hint-tag-i")).toBe(true);
 
   await first.app.keyboard.press("i");
-  await first.app.waitUntil(() => first.app.texts().includes("偏好设置"));
-  expect(first.app.texts()).toContain("编程高频词");
+  await first.app.waitUntil(() => first.app.texts().includes("Preferences"));
+  expect(first.app.texts()).toContain("CET-4 Core");
 
   await first.app.keyboard.press("escape");
   await first.app.waitFor("id:typing-input");
-  expect(first.app.texts()).toContain("算法；计算规则");
-  expect(first.app.texts()).toContain("今日 0 / 20");
-  expect(first.app.shows("id:example-translation")).toBe(true);
+  expect(first.app.texts()).toContain("successfully reach a goal through effort");
+  expect(first.app.texts()).toContain("Today 0 / 20");
+  expect(first.app.shows("id:example-translation")).toBe(false);
 
   const persistedStorage = first.app.storage();
   first.app.dispose();
 
   const second = await openVoca({ dbPath, storage: persistedStorage });
-  expect(second.app.texts()).toContain("算法；计算规则");
-  expect(second.app.texts()).toContain("今日 0 / 20");
-  expect(second.app.texts()).toContain("编程高频词");
+  expect(second.app.texts()).toContain("successfully reach a goal through effort");
+  expect(second.app.texts()).toContain("Today 0 / 20");
+  expect(second.app.texts()).toContain("CET-4 Core");
 
   await second.app.keyboard.press("mod+k");
   await second.app.waitFor("id:command-palette");
   await second.app.type("id:command-palette", "language");
   await second.app.waitUntil(() =>
-    second.app.texts().includes("切换界面语言（当前：中文 → English）"),
+    second.app.texts().includes("Switch Language (Current: English → 中文)"),
   );
-  await second.app.press("切换界面语言（当前：中文 → English）");
-  await second.app.waitUntil(() =>
-    second.app.texts().includes("step-by-step procedure for solving a problem"),
-  );
-  expect(second.app.texts()).toContain("Today 0 / 20");
-  expect(second.app.shows("id:example-translation")).toBe(false);
+  await second.app.press("Switch Language (Current: English → 中文)");
+  await second.app.waitUntil(() => second.app.texts().includes("实现；达到；取得"));
+  expect(second.app.texts()).toContain("今日 0 / 20");
+  expect(second.app.shows("id:example-translation")).toBe(true);
 });
 
 test("masks target word in example sentences during blind modes and reveals in copy mode", async () => {
   const { app } = await openVoca({ dbPath: tempDbPath("anti_spoiler") });
 
-  // Default dictation mode masks target word and hides Chinese translation in EN
-  const maskedSentence = app.texts().find((text) => text.includes("The search")) ?? "";
-  expect(maskedSentence).toContain("_________");
-  expect(maskedSentence.toLowerCase()).not.toContain("algorithm");
-  expect(app.shows("id:example-translation")).toBe(false);
+  // Default dictation mode masks target word and shows Chinese translation in ZH
+  const maskedSentence = app.texts().find((text) => text.includes("Consistent daily practice")) ?? "";
+  expect(maskedSentence).toContain("_______");
+  expect(maskedSentence.toLowerCase()).not.toContain("achieve");
+  expect(app.shows("id:example-translation")).toBe(true);
 
   // Copy Typing mode reveals the full example sentence
   await app.keyboard.press("alt+m");
-  await app.waitUntil(() => app.texts().includes("Copy Typing"));
-  const revealedSentence = app.texts().find((text) => text.includes("The search")) ?? "";
-  expect(revealedSentence).toContain("algorithm");
-  expect(revealedSentence).not.toContain("_________");
+  await app.waitUntil(() => app.texts().includes("看词跟打"));
+  const revealedSentence = app.texts().find((text) => text.includes("Consistent daily practice")) ?? "";
+  expect(revealedSentence).toContain("achieve");
+  expect(revealedSentence).not.toContain("_______");
 
   // Weakness drill (blind) masks target word again
   await app.keyboard.press("mod+2");
   await app.waitFor("id:stats-view");
   await app.keyboard.press("w");
   await app.waitFor("id:typing-input");
-  expect(app.texts()).toContain("Weakness Drill");
+  expect(app.texts()).toContain("弱点特训");
   const drillSentence = app.texts().find((text) => text.includes("____")) ?? "";
   expect(drillSentence.length).toBeGreaterThan(0);
 });
@@ -422,11 +443,86 @@ test("displays Command+E shortcut for Edit Word in CommandPalette and opens word
   await app.keyboard.press("mod+k");
   await app.waitFor("id:command-palette");
   await app.type("id:command-palette", "edit");
-  await app.waitUntil(() => app.texts().includes("Edit current word"));
+  await app.waitUntil(() => app.texts().includes("编辑当前词条"));
   expect(app.shows("id:command-palette >> ⌘E") || app.shows("id:command-palette >> Ctrl+E")).toBe(true);
 
-  await app.press("id:command-palette >> Edit current word");
+  await app.press("id:command-palette >> 编辑当前词条");
   await app.waitFor("id:word-editor-panel");
   expect(app.shows("id:edit-meaning-en-input")).toBe(true);
   expect(app.shows("id:edit-meaning-input")).toBe(true);
+});
+
+test("auto-plays pronunciation by default on startup, word completion, and skip", async () => {
+  const { app } = await openVoca({ dbPath: tempDbPath("autoplay_default_on") });
+
+  await app.waitUntil(() =>
+    app.audio().some((call) => call.command === "open" && call.src.includes("achieve")),
+  );
+
+  await app.type("id:typing-input", "achieve");
+  await app.waitUntil(() => app.texts().includes("相信；认为"));
+  await app.waitUntil(() =>
+    app.audio().some((call) => call.command === "open" && call.src.includes("believe")),
+  );
+
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => app.texts().includes("收到；接收"));
+  await app.waitUntil(() =>
+    app.audio().some((call) => call.command === "open" && call.src.includes("receive")),
+  );
+});
+
+test("disabling autoPlayOnCard persists and suppresses auto-play on startup, completion, and skip except listening", async () => {
+  const dbPath = tempDbPath("autoplay_disabled");
+  const first = await openVoca({ dbPath });
+
+  await first.app.keyboard.press("mod+4");
+  await first.app.waitFor("id:settings-view");
+  expect(first.app.shows("id:hint-tag-a")).toBe(true);
+  await first.app.press("id:auto-play-on-card-switch");
+  const persistedStorage = first.app.storage();
+  first.app.dispose();
+
+  const second = await openVoca({ dbPath, storage: persistedStorage });
+  expect(second.app.texts()).toContain("实现；达到；取得");
+
+  await second.app.type("id:typing-input", "achieve");
+  await second.app.waitUntil(() => second.app.texts().includes("相信；认为"));
+
+  await second.app.keyboard.press("mod+enter");
+  await second.app.waitUntil(() => second.app.texts().includes("收到；接收"));
+
+  const speechCallsBeforeListening = second.app
+    .audio()
+    .filter((call) => call.command === "open");
+  expect(speechCallsBeforeListening.length).toBe(0);
+
+  // Listening mode must still auto-play even when autoPlayOnCard is disabled.
+  await second.app.keyboard.press("mod+k");
+  await second.app.waitFor("id:command-palette");
+  await second.app.type("id:command-palette", "listening");
+  await second.app.waitUntil(() => second.app.texts().includes("听音盲打 · 自动朗读发音，隐藏拼写与释义"));
+  await second.app.press("听音盲打 · 自动朗读发音，隐藏拼写与释义");
+  await second.app.waitUntil(() =>
+    second.app.audio().some((call) => call.command === "open" && call.src.includes("receive")),
+  );
+
+  // Re-enabling autoPlayOnCard via CommandPalette restores auto-play on skip in dictation mode.
+  await second.app.keyboard.press("mod+k");
+  await second.app.waitFor("id:command-palette");
+  await second.app.type("id:command-palette", "dictation");
+  await second.app.waitUntil(() => second.app.texts().includes("看义默写 · 看中文释义与音标盲拼单词"));
+  await second.app.press("看义默写 · 看中文释义与音标盲拼单词");
+
+  await second.app.keyboard.press("mod+k");
+  await second.app.waitFor("id:command-palette");
+  await second.app.type("id:command-palette", "autoplay");
+  await second.app.waitUntil(() => second.app.texts().includes("开启题目出现时自动朗读"));
+  await second.app.press("开启题目出现时自动朗读");
+
+  await second.app.keyboard.press("mod+enter");
+  await second.app.waitUntil(() => second.app.texts().includes("高效的；有条理的"));
+  await second.app.waitUntil(() =>
+    second.app.audio().some((call) => call.command === "open" && call.src.includes("efficient")),
+  );
 });

@@ -359,6 +359,64 @@ export function SettingsView(props: SettingsViewProps) {
         </Text>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={{ fontSize: 12, color: palette().textPrimary }}>
+                {msg().autoPlayOnCardTitle}
+              </Text>
+              <HintBadge label="A" />
+            </View>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>
+              {msg().autoPlayOnCardDesc}
+            </Text>
+          </View>
+          <Switch
+            testID="auto-play-on-card-switch"
+            checked={cfg().autoPlayOnCard}
+            onChange={(e) => props.store.updateSettings({ autoPlayOnCard: e.checked })}
+            trackStyle={{
+              width: 38,
+              height: 22,
+              borderRadius: 11,
+              padding: 2,
+              backgroundColor: cfg().autoPlayOnCard ? palette().accent : palette().slotUnderline,
+            }}
+            thumbStyle={{
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: "#ffffff",
+              transform: [{ translateX: cfg().autoPlayOnCard ? 16 : 0 }],
+            }}
+          />
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <Text style={{ fontSize: 12, color: palette().textPrimary }}>
+            {msg().autoPlayOnCompleteTitle}
+          </Text>
+          <Switch
+            testID="auto-play-on-complete-switch"
+            checked={cfg().autoPlayOnComplete}
+            onChange={(e) => props.store.updateSettings({ autoPlayOnComplete: e.checked })}
+            trackStyle={{
+              width: 38,
+              height: 22,
+              borderRadius: 11,
+              padding: 2,
+              backgroundColor: cfg().autoPlayOnComplete ? palette().accent : palette().slotUnderline,
+            }}
+            thumbStyle={{
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: "#ffffff",
+              transform: [{ translateX: cfg().autoPlayOnComplete ? 16 : 0 }],
+            }}
+          />
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Text style={{ fontSize: 12, color: palette().textPrimary }}>{msg().soundEnabledLabel}</Text>
             <HintBadge label="V" />
@@ -462,52 +520,6 @@ export function SettingsView(props: SettingsViewProps) {
                 </Text>
               </Button>
             ))}
-          </View>
-        </View>
-
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <Text style={{ fontSize: 12, color: palette().textPrimary }}>{msg().autoPlayLabel}</Text>
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            <Button
-              onPress={() => props.store.updateSettings({ autoPlayOnCard: !cfg().autoPlayOnCard })}
-              style={{
-                paddingHorizontal: 9,
-                paddingVertical: 5,
-                borderRadius: 7,
-                backgroundColor: cfg().autoPlayOnCard ? palette().emeraldSoft : palette().surfaceMuted,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11,
-                  color: cfg().autoPlayOnCard ? palette().emerald : palette().textSecondary,
-                }}
-              >
-                {msg().autoPlayOnCard(cfg().autoPlayOnCard)}
-              </Text>
-            </Button>
-            <Button
-              onPress={() =>
-                props.store.updateSettings({ autoPlayOnComplete: !cfg().autoPlayOnComplete })
-              }
-              style={{
-                paddingHorizontal: 9,
-                paddingVertical: 5,
-                borderRadius: 7,
-                backgroundColor: cfg().autoPlayOnComplete
-                  ? palette().emeraldSoft
-                  : palette().surfaceMuted,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11,
-                  color: cfg().autoPlayOnComplete ? palette().emerald : palette().textSecondary,
-                }}
-              >
-                {msg().autoPlayOnComplete(cfg().autoPlayOnComplete)}
-              </Text>
-            </Button>
           </View>
         </View>
 

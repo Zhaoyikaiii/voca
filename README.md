@@ -4,9 +4,9 @@ A Raycast-inspired native desktop typing vocabulary trainer built with [Native S
 
 ## Architecture
 
-- **Native UI Layer (`App.tsx`, `src/`)**: Lightweight frameless HUD popup (`680×460`, min `600×420`), system tray presence, global summon hotkey, full keyboard-first navigation with persistent keycap hints, pre-decoded mechanical key audio, and GPU-accelerated (WGSL with Canvas fallback) completion feedback.
-- **Rust Core Engine (`ext/voca-native/`)**: Local SQLite (WAL mode) storage with backward-compatible migrations, FSRS-5 spaced-repetition scheduling, 60 built-in bilingual vocabulary entries across 5 decks (`programming`, `cet4`, `cet6`, `ielts_toefl`, `gre`), multi-format import/export (JSON, CSV, Markdown, Anki `.apkg`), offline audio caching, cloze masking, and keystroke latency/bigram weakness analytics.
-- **Bilingual i18n (`src/i18n.ts`)**: Defaults to **English (`en`)** with real-time switching to **Chinese (`zh`)** via Settings (`I`) or Command Palette (`Switch Language`), persisted in `Storage`. Built-in deck titles, mode labels, notifications, and system tray menus localize automatically. English mode displays concise non-spoiling `meaningEn` definitions (falling back to `meaningZh` for custom words) without Chinese example translations; Chinese mode displays `meaningZh` (falling back to `meaningEn`) alongside Chinese translations. Blind practice modes (`dictation`, `listening`, `mistake`, `weakness`) mask the target word in example sentences until completion, while `copy` mode and micro-cycle step 1 reveal the full sentence.
+- **Native UI Layer (`App.tsx`, `src/`)**: Lightweight frameless HUD popup (`680×460`, min `600×420`), system tray presence, global summon hotkey, full keyboard-first navigation with persistent keycap hints, pre-decoded mechanical key audio, automatic word pronunciation on word appear (`autoPlayOnCard` enabled by default and configurable in Settings or Command Palette), and GPU-accelerated (WGSL with Canvas fallback) completion feedback.
+- **Rust Core Engine (`ext/voca-native/`)**: Local SQLite (WAL mode) storage with backward-compatible migrations, FSRS-5 spaced-repetition scheduling, 60 built-in bilingual vocabulary entries across 5 decks (`cet4`, `programming`, `cet6`, `ielts_toefl`, `gre`) defaulting fresh databases to **CET-4 (`cet4`)** first while preserving the active deck in existing databases, multi-format import/export (JSON, CSV, Markdown, Anki `.apkg`), offline audio caching, cloze masking, and keystroke latency/bigram weakness analytics.
+- **Bilingual i18n (`src/i18n.ts`)**: Defaults to **Chinese (`zh`)** with real-time switching to **English (`en`)** via Settings (`I`) or Command Palette (`切换界面语言` / `Switch Language`), persisted in `Storage`. Built-in deck titles, mode labels, notifications, and system tray menus localize automatically. Chinese mode displays `meaningZh` (falling back to `meaningEn`) alongside Chinese example translations; English mode displays concise non-spoiling `meaningEn` definitions (falling back to `meaningZh` for custom words) without Chinese translations. Blind practice modes (`dictation`, `listening`, `mistake`, `weakness`) mask the target word in example sentences until completion, while `copy` mode and micro-cycle step 1 reveal the full sentence.
 
 ## Directory Structure
 
@@ -66,7 +66,7 @@ assets/                        Application icon, tray icon & 7 pre-decoded WAV s
 - **Any Non-Typing View**: `1`–`4` switch between Practice, Stats, Decks, and Settings.
 - **Stats View**: `O` pop out standalone analytics window, `W` launch 20-word Weakness Drill.
 - **Decks View**: `I` import local file, `X` submit pasted deck, `Q`/`W`/`E`/`R`/`T`/`Y`/`U`/`O` open decks 1–8.
-- **Settings View**: `I` toggle Language (`EN`/`ZH`), `T` cycle Appearance theme, `G` cycle Daily Goal, `L` toggle Mistake Policy, `C` toggle 3-Step Micro-Cycle, `V` toggle Keystroke Audio, `B` cycle Sound Preset, `X` clear Audio Cache, `R` toggle Micro-Review Reminders.
+- **Settings View**: `I` toggle Language (`ZH`/`EN`), `T` cycle Appearance theme, `G` cycle Daily Goal, `L` toggle Mistake Policy, `C` toggle 3-Step Micro-Cycle, `A` toggle Auto-Play on Word Appear, `V` toggle Keystroke Audio, `B` cycle Sound Preset, `X` clear Audio Cache, `R` toggle Micro-Review Reminders.
 
 ## Development, Testing & Packaging
 

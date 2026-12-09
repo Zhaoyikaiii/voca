@@ -33,6 +33,8 @@ export class SoundEngine {
   private loadingPromise: Promise<void> | null = null;
   private activePlayer: AudioPlayer | null = null;
   private prefetchInFlight = new Set<string>();
+  private disposed = false;
+  private speakSeq = 0;
 
   async preload(): Promise<void> {
     if (this.loaded) {
@@ -137,15 +139,27 @@ export class SoundEngine {
     accent: Accent,
     settings: VocaSettings,
   ): Promise<boolean> {
+    if (this.disposed) {
+      return false;
+    }
+    const seq = ++this.speakSeq;
     const remoteUrl = accent === "uk" ? card.audioUkUrl : card.audioUsUrl;
-    let sourceUrl = engine.getCachedAudio(accent, card.spelling);
+    let sourceUrl: string | null = null;
+    try {
+      sourceUrl = engine.getCachedAudio(accent, card.spelling);
+    } catch {
+      return false;
+    }
 
     if (!sourceUrl && remoteUrl) {
       const fetched = await this.downloadAndCache(engine, accent, card.spelling, remoteUrl, settings.audioCacheMaxMb);
+      if (this.disposed || seq !== this.speakSeq) {
+        return false;
+      }
       sourceUrl = fetched ?? remoteUrl;
     }
 
-    if (!sourceUrl) {
+    if (!sourceUrl || this.disposed || seq !== this.speakSeq) {
       return false;
     }
 
@@ -165,6 +179,13 @@ export class SoundEngine {
         }
       });
       await player.play();
+      if (this.disposed || seq !== this.speakSeq) {
+        if (this.activePlayer === player) {
+          this.activePlayer.dispose();
+          this.activePlayer = null;
+        }
+        return false;
+      }
       return true;
     } catch {
       return false;
@@ -172,14 +193,21 @@ export class SoundEngine {
   }
 
   prefetchQueue(engine: VocabEngine, cards: WordCard[], accent: Accent, maxCacheMb: number): void {
+    if (this.disposed) {
+      return;
+    }
     const lookahead = cards.slice(0, 5);
     for (const card of lookahead) {
       const key = `${accent}:${card.spelling.toLowerCase()}`;
       if (this.prefetchInFlight.has(key)) {
         continue;
       }
-      if (engine.getCachedAudio(accent, card.spelling)) {
-        continue;
+      try {
+        if (engine.getCachedAudio(accent, card.spelling)) {
+          continue;
+        }
+      } catch {
+        return;
       }
       const remoteUrl = accent === "uk" ? card.audioUkUrl : card.audioUsUrl;
       if (!remoteUrl) {
@@ -199,13 +227,16 @@ export class SoundEngine {
     url: string,
     maxCacheMb: number,
   ): Promise<string | null> {
+    if (this.disposed) {
+      return null;
+    }
     try {
       const response = await fetch(url);
-      if (!response.ok) {
+      if (this.disposed || !response.ok) {
         return null;
       }
       const buffer = await response.arrayBuffer();
-      if (buffer.byteLength < 64) {
+      if (this.disposed || buffer.byteLength < 64) {
         return null;
       }
       return engine.saveCachedAudio(accent, word, new Uint8Array(buffer), maxCacheMb);
@@ -225,6 +256,8 @@ export class SoundEngine {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.speakSeq += 1;
     if (this.activePlayer) {
       this.activePlayer.dispose();
       this.activePlayer = null;

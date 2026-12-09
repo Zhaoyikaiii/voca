@@ -10,7 +10,7 @@ export function defaultGlobalShortcut(): string {
 
 export function createDefaultSettings(): VocaSettings {
   return {
-    language: "en",
+    language: "zh",
     theme: "dark",
     pinned: false,
     globalShortcut: defaultGlobalShortcut(),
@@ -21,7 +21,7 @@ export function createDefaultSettings(): VocaSettings {
     mistakePolicy: "lock",
     newWordMicroCycle: false,
     accent: "us",
-    autoPlayOnCard: false,
+    autoPlayOnCard: true,
     autoPlayOnComplete: false,
     audioCacheMaxMb: 64,
     remindersEnabled: true,
@@ -42,8 +42,10 @@ export async function loadSettings(): Promise<VocaSettings> {
       return defaults;
     }
     const parsed = JSON.parse(raw) as Partial<VocaSettings>;
-    const language: AppLanguage = parsed.language === "zh" ? "zh" : "en";
-    return { ...defaults, ...parsed, language };
+    const language: AppLanguage = parsed.language === "en" ? "en" : "zh";
+    const autoPlayOnCard =
+      typeof parsed.autoPlayOnCard === "boolean" ? parsed.autoPlayOnCard : defaults.autoPlayOnCard;
+    return { ...defaults, ...parsed, language, autoPlayOnCard };
   } catch {
     return defaults;
   }

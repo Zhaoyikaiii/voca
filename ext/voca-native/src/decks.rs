@@ -640,18 +640,18 @@ const GRE_WORDS: &[SeedWord] = &[
 
 pub const BUILTIN_DECKS: &[SeedDeck] = &[
     SeedDeck {
-        id: "programming",
-        name: "编程高频词",
-        source: "builtin",
-        language: "en",
-        words: PROGRAMMING_WORDS,
-    },
-    SeedDeck {
         id: "cet4",
         name: "CET-4 核心词",
         source: "builtin",
         language: "en",
         words: CET4_WORDS,
+    },
+    SeedDeck {
+        id: "programming",
+        name: "编程高频词",
+        source: "builtin",
+        language: "en",
+        words: PROGRAMMING_WORDS,
     },
     SeedDeck {
         id: "cet6",

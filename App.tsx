@@ -300,6 +300,7 @@ function MainContent(props: MainContentProps) {
       bindings.c = () => {
         props.store.updateSettings({ newWordMicroCycle: !props.store.settings().newWordMicroCycle });
       };
+      bindings.a = () => props.store.toggleAutoPlayOnCard();
       bindings.v = () => {
         props.store.updateSettings({ soundEnabled: !props.store.settings().soundEnabled });
       };
