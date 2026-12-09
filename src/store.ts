@@ -194,8 +194,11 @@ export function createVocaStore() {
 
   const messages = () => getMessages(language());
 
+  const activeDeckInfo = (): DeckInfo | null =>
+    decks().find((item) => item.id === activeDeckId()) ?? null;
+
   const activeDeckName = (): string => {
-    const found = decks().find((item) => item.id === activeDeckId());
+    const found = activeDeckInfo();
     return localizeDeckName(activeDeckId(), found ? found.name : activeDeckId(), language());
   };
 
@@ -494,6 +497,31 @@ export function createVocaStore() {
     requestTypingFocus();
   }
 
+  function startReviewAhead(): void {
+    if (!engine) {
+      return;
+    }
+    const cards = engine.getPracticeQueue(activeDeckId(), "ahead", 60);
+    if (cards.length === 0) {
+      return;
+    }
+    const entries: QueueEntry[] = cards.map((card) => ({ card, step: "none" }));
+    batch(() => {
+      if (activeMode() === "mistake" || activeMode() === "weakness") {
+        activeMode.set("dictation");
+      }
+      queue.set(entries);
+      activeView.set("practice");
+    });
+    resetWordInputState();
+    cardTransitionSeq.update((seq) => seq + 1);
+    persistCursor(activeDeckId(), activeMode(), entries[0].card.id, session().combo);
+    refreshMeta();
+    showToast(messages().store.reviewAheadStarted(cards.length), "info");
+    maybeAutoPlayCurrentWord();
+    requestTypingFocus();
+  }
+
   function startWeaknessDrill(): void {
     if (!engine) {
       return;
@@ -785,8 +813,20 @@ export function createVocaStore() {
       void soundEngine.speakWord(engine, card, currentSettings.accent, currentSettings);
     }
 
-    let nextQueue = queue().slice(1);
+    let nextQueue = queue()
+      .slice(1)
+      .filter((item) => item.card.id !== card.id);
     const refreshedCard = engine.getWord(card.id) ?? card;
+
+    if (nextQueue.length === 0) {
+      // Clear cursor BEFORE reloading so getPracticeQueue never bounces the
+      // just-completed word back to index 0.
+      persistCursor(activeDeckId(), activeMode(), null, outcome.combo);
+      const reloaded = engine
+        .getPracticeQueue(activeDeckId(), activeMode(), 60)
+        .filter((item) => item.id !== card.id);
+      nextQueue = buildEntries(reloaded, activeMode());
+    }
 
     if (outcome.requeue) {
       const insertAt = Math.min(4, nextQueue.length);
@@ -794,11 +834,6 @@ export function createVocaStore() {
     } else if (entry.step === "dictation") {
       const insertAt = Math.min(3, nextQueue.length);
       nextQueue.splice(insertAt, 0, { card: refreshedCard, step: "recheck" });
-    }
-
-    if (nextQueue.length === 0) {
-      const reloaded = engine.getPracticeQueue(activeDeckId(), activeMode(), 60);
-      nextQueue = buildEntries(reloaded, activeMode());
     }
 
     const nextHeadId = nextQueue.length > 0 ? nextQueue[0].card.id : null;
@@ -858,6 +893,24 @@ export function createVocaStore() {
     }
     try {
       const outcome = engine.overrideLastReview(last.wordId, ratingCode);
+      if (!outcome.requeue) {
+        queue.update((items) =>
+          items.filter((item, idx) => idx === 0 || item.card.id !== last.wordId),
+        );
+      } else {
+        const refreshed = engine.getWord(last.wordId);
+        if (refreshed) {
+          queue.update((items) => {
+            if (items.some((item) => item.card.id === last.wordId)) {
+              return items;
+            }
+            const next = [...items];
+            const insertAt = Math.min(4, Math.max(1, next.length));
+            next.splice(Math.min(insertAt, next.length), 0, { card: refreshed, step: "none" });
+            return next;
+          });
+        }
+      }
       lastReview.set({
         ...last,
         ratingLabel: outcome.ratingLabel,
@@ -919,7 +972,9 @@ export function createVocaStore() {
       keyEvents: keyEventsBuffer,
     });
 
-    let nextQueue = queue().slice(1);
+    let nextQueue = queue()
+      .slice(1)
+      .filter((item) => item.card.id !== card.id);
     const refreshed = engine.getWord(card.id) ?? card;
     const insertAt = Math.min(5, nextQueue.length);
     nextQueue.splice(insertAt, 0, { card: refreshed, step: "none" });
@@ -1401,6 +1456,7 @@ export function createVocaStore() {
     effectiveStep,
     language,
     messages,
+    activeDeckInfo,
     activeDeckName,
     showToast,
     updateSettings,
@@ -1410,6 +1466,7 @@ export function createVocaStore() {
     setDailyGoal,
     switchDeck,
     switchMode,
+    startReviewAhead,
     startWeaknessDrill,
     jumpToWord,
     handleCompositionChange,

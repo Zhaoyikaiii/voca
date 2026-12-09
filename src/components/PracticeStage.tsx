@@ -940,25 +940,97 @@ export function PracticeStage(props: PracticeStageProps) {
               </View>
             </View>
           ) : (
-            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
-              <Text style={{ fontSize: 16, fontWeight: "600", color: palette().textPrimary }}>
-                {props.store.activeMode() === "mistake"
-                  ? msg().emptyMistakes
-                  : msg().emptyDeck}
-              </Text>
-              <Button
-                onPress={() => props.store.switchMode("dictation")}
-                style={{
-                  paddingHorizontal: 14,
-                  paddingVertical: 7,
-                  borderRadius: 8,
-                  backgroundColor: palette().accent,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>
-                  {msg().backToDictation}
-                </Text>
-              </Button>
+            <View
+              testID="deck-caught-up-panel"
+              style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 24 }}
+            >
+              {props.store.activeMode() === "mistake" ? (
+                <>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: palette().textPrimary }}>
+                    {msg().emptyMistakes}
+                  </Text>
+                  <Button
+                    onPress={() => props.store.switchMode("dictation")}
+                    style={{
+                      paddingHorizontal: 14,
+                      paddingVertical: 7,
+                      borderRadius: 8,
+                      backgroundColor: palette().accent,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>
+                      {msg().backToDictation}
+                    </Text>
+                  </Button>
+                </>
+              ) : (props.store.activeDeckInfo()?.wordCount ?? 0) > 0 ? (
+                <>
+                  <Text style={{ fontSize: 16, fontWeight: "700", color: palette().emerald }}>
+                    {msg().deckCaughtUpTitle}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: palette().textSecondary,
+                      textAlign: "center",
+                    }}
+                  >
+                    {msg().deckCaughtUpDesc(props.store.activeDeckInfo()!.wordCount)}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4 }}>
+                    <Button
+                      testID="review-ahead-btn"
+                      onPress={() => props.store.startReviewAhead()}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 7,
+                        borderRadius: 8,
+                        backgroundColor: palette().accent,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>
+                        {msg().reviewAheadBtn}
+                      </Text>
+                    </Button>
+                    <Button
+                      testID="switch-deck-btn"
+                      onPress={() => props.store.openView("decks")}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 7,
+                        borderRadius: 8,
+                        backgroundColor: palette().surfaceMuted,
+                        borderWidth: 1,
+                        borderColor: palette().border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().textPrimary }}>
+                        {msg().switchDeckBtn}
+                      </Text>
+                    </Button>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: palette().textPrimary }}>
+                    {msg().emptyDeck}
+                  </Text>
+                  <Button
+                    testID="switch-deck-btn"
+                    onPress={() => props.store.openView("decks")}
+                    style={{
+                      paddingHorizontal: 14,
+                      paddingVertical: 7,
+                      borderRadius: 8,
+                      backgroundColor: palette().accent,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff" }}>
+                      {msg().switchDeckBtn}
+                    </Text>
+                  </Button>
+                </>
+              )}
             </View>
           )}
 

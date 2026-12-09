@@ -85,6 +85,10 @@ export interface Messages {
     wrongKey: (ch: string) => string;
     emptyMistakes: string;
     emptyDeck: string;
+    deckCaughtUpTitle: string;
+    deckCaughtUpDesc: (wordCount: number) => string;
+    reviewAheadBtn: string;
+    switchDeckBtn: string;
     backToDictation: string;
     lastReviewPrefix: (spelling: string, rating: string) => string;
     queueStatus: (remaining: number, avgWpm: number) => string;
@@ -255,6 +259,7 @@ export interface Messages {
     modeSwitched: (name: string) => string;
     weaknessEmpty: string;
     weaknessStarted: (count: number) => string;
+    reviewAheadStarted: (count: number) => string;
     jumpedToWord: (spelling: string) => string;
     microCycleStep1Done: string;
     badgeGoalReached: (goal: number) => string;
@@ -425,6 +430,11 @@ const EN_MESSAGES: Messages = {
     wrongKey: (ch) => `Wrong key: ${ch}`,
     emptyMistakes: "All caught up — no mistakes to review",
     emptyDeck: "No words available in this deck",
+    deckCaughtUpTitle: "All caught up in this deck",
+    deckCaughtUpDesc: (wordCount) =>
+      `All ${wordCount} words are scheduled by FSRS for future review — no premature repeats.`,
+    reviewAheadBtn: "Review Ahead",
+    switchDeckBtn: "Switch Deck",
     backToDictation: "Back to Dictation",
     lastReviewPrefix: (spelling, rating) => `Last "${spelling}" · ${rating}`,
     queueStatus: (remaining, avgWpm) => `${remaining} in queue · 7d avg ${avgWpm} WPM`,
@@ -602,6 +612,7 @@ const EN_MESSAGES: Messages = {
     modeSwitched: (name) => `Switched mode: ${name}`,
     weaknessEmpty: "No words available for weakness drill",
     weaknessStarted: (count) => `Generated ${count}-word weakness drill`,
+    reviewAheadStarted: (count) => `Started review-ahead round (${count} words, oldest first)`,
     jumpedToWord: (spelling) => `Jumped to: ${spelling}`,
     microCycleStep1Done: "1/3 Copy done → Dictation",
     badgeGoalReached: (goal) => `Goal ${goal} Reached!`,
@@ -778,6 +789,11 @@ const ZH_MESSAGES: Messages = {
     wrongKey: (ch) => `误按键：${ch}`,
     emptyMistakes: "太棒了，当前暂无错词待回炉",
     emptyDeck: "当前词书暂无可练习词条",
+    deckCaughtUpTitle: "本词书当前已全部学完",
+    deckCaughtUpDesc: (wordCount) =>
+      `全部 ${wordCount} 词已按 FSRS 排入后续复习计划，不会重复推送已掌握单词。`,
+    reviewAheadBtn: "提前巩固一轮",
+    switchDeckBtn: "切换其他词书",
     backToDictation: "返回看义默写",
     lastReviewPrefix: (spelling, rating) => `上词「${spelling}」· ${rating}`,
     queueStatus: (remaining, avgWpm) => `队列剩余 ${remaining} 词 · 7日均速 ${avgWpm} WPM`,
@@ -956,6 +972,7 @@ const ZH_MESSAGES: Messages = {
     modeSwitched: (name) => `已切换模式：${name}`,
     weaknessEmpty: "暂无可用于弱点特训的词条",
     weaknessStarted: (count) => `已生成 ${count} 词弱点特训队列`,
+    reviewAheadStarted: (count) => `已开启提前复习（共 ${count} 词，按最久未复习排序）`,
     jumpedToWord: (spelling) => `已定位至：${spelling}`,
     microCycleStep1Done: "1/3 跟打完成 → 进入盲拼",
     badgeGoalReached: (goal) => `达成今日目标 ${goal} 词`,

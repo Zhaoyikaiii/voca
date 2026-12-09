@@ -597,6 +597,9 @@ impl VocabDb {
         if mode == "mistake" {
             return self.get_mistake_queue(deck_id, cap);
         }
+        if mode == "ahead" {
+            return self.get_review_ahead_queue(deck_id, cap);
+        }
 
         let now = now_unix_ms();
         let saved_word_id = self.get_state("current_word_id")?.filter(|val| !val.is_empty());
@@ -608,7 +611,7 @@ impl VocabDb {
                  FROM words w
                  JOIN fsrs_cards c ON c.word_id = w.id
                  WHERE w.deck_id = ?1 AND c.state != 'new' AND c.due_at <= ?2
-                 ORDER BY c.due_at ASC, w.rowid ASC"
+                 ORDER BY c.due_at ASC, c.last_review_at ASC, w.rowid ASC"
             );
             let mut stmt = self
                 .conn
@@ -643,77 +646,59 @@ impl VocabDb {
             }
         }
 
-        let mut future_cards = Vec::new();
-        {
-            let sql = format!(
-                "SELECT {WORD_CARD_COLUMNS}
-                 FROM words w
-                 JOIN fsrs_cards c ON c.word_id = w.id
-                 WHERE w.deck_id = ?1 AND c.state != 'new' AND c.due_at > ?2
-                 ORDER BY c.due_at ASC, w.rowid ASC"
-            );
-            let mut stmt = self
-                .conn
-                .prepare(&sql)
-                .map_err(|err| format!("Failed to query future queue: {err}"))?;
-            let rows = stmt
-                .query_map(params![deck_id, now], Self::map_word_row)
-                .map_err(|err| format!("Failed to read future queue: {err}"))?;
-            for row in rows {
-                future_cards.push(row.map_err(|err| format!("Failed to decode future card: {err}"))?);
-            }
-        }
-
         let mut combined = Vec::new();
+        let mut seen = HashSet::new();
         let mut due_iter = due_cards.into_iter();
         let mut new_iter = new_cards.into_iter();
         let mut turn = 0usize;
         while combined.len() < cap {
-            let pushed = if turn % 3 == 2 {
-                if let Some(card) = new_iter.next() {
-                    combined.push(card);
-                    true
-                } else if let Some(card) = due_iter.next() {
-                    combined.push(card);
-                    true
-                } else {
-                    false
-                }
-            } else if let Some(card) = due_iter.next() {
-                combined.push(card);
-                true
-            } else if let Some(card) = new_iter.next() {
-                combined.push(card);
-                true
+            let next_card = if turn % 3 == 2 {
+                new_iter.next().or_else(|| due_iter.next())
             } else {
-                false
+                due_iter.next().or_else(|| new_iter.next())
             };
-            if !pushed {
+            let Some(card) = next_card else {
                 break;
+            };
+            if seen.insert(card.id.clone()) {
+                combined.push(card);
+                turn += 1;
             }
-            turn += 1;
         }
 
-        for card in future_cards {
-            if combined.len() >= cap {
-                break;
-            }
-            combined.push(card);
-        }
-
+        // Only restore the saved cursor if that word is still genuinely due or new.
+        // Never force an already-mastered future card back to the head of the queue.
         if let Some(target_id) = saved_word_id {
             if let Some(pos) = combined.iter().position(|card| card.id == target_id) {
                 let saved_card = combined.remove(pos);
                 combined.insert(0, saved_card);
-            } else if let Some(saved_card) = self.get_word(&target_id)? {
-                if saved_card.deck_id == deck_id {
-                    combined.insert(0, saved_card);
-                    combined.truncate(cap);
-                }
             }
         }
 
         Ok(combined)
+    }
+
+    fn get_review_ahead_queue(&self, deck_id: &str, cap: usize) -> Result<Vec<WordCard>, String> {
+        let sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id
+             WHERE w.deck_id = ?1
+             ORDER BY c.last_review_at ASC, c.due_at ASC, w.rowid ASC
+             LIMIT ?2"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|err| format!("Failed to query review-ahead queue: {err}"))?;
+        let rows = stmt
+            .query_map(params![deck_id, cap as i64], Self::map_word_row)
+            .map_err(|err| format!("Failed to read review-ahead queue: {err}"))?;
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row.map_err(|err| format!("Failed to decode review-ahead card: {err}"))?);
+        }
+        Ok(result)
     }
 
     fn get_mistake_queue(&self, deck_id: &str, cap: usize) -> Result<Vec<WordCard>, String> {
@@ -2158,5 +2143,74 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn queue_excludes_future_mastered_words_and_never_restores_completed_cursor() {
+        let mut db = VocabDb::open(None).unwrap();
+        let initial = db.get_practice_queue("gre", "dictation", 60).unwrap();
+        assert_eq!(initial.len(), 8);
+
+        // Complete the first 3 words with Easy (due days in the future).
+        for card in initial.iter().take(3) {
+            let outcome = db
+                .record_review(&ReviewInput {
+                    word_id: card.id.clone(),
+                    mode: "dictation".to_owned(),
+                    mistake_count: 0,
+                    hint_used: false,
+                    skipped: false,
+                    duration_ms: 900,
+                    wpm: 75.0,
+                    accuracy: 100.0,
+                    combo_at_end: 1,
+                    manual_rating: Some(4),
+                    key_events: vec![],
+                })
+                .unwrap();
+            assert!(!outcome.requeue);
+        }
+
+        // Even if cursor still points at an already-mastered word, it must NOT bounce back.
+        db.save_session_cursor("gre", "dictation", Some(&initial[0].id), 3)
+            .unwrap();
+        let remaining = db.get_practice_queue("gre", "dictation", 60).unwrap();
+        assert_eq!(remaining.len(), 5);
+        for done in initial.iter().take(3) {
+            assert!(
+                !remaining.iter().any(|c| c.id == done.id),
+                "already-mastered future card {} should not reappear in active queue",
+                done.id
+            );
+        }
+
+        // Complete the remaining 5 words.
+        for card in initial.iter().skip(3) {
+            db.record_review(&ReviewInput {
+                word_id: card.id.clone(),
+                mode: "dictation".to_owned(),
+                mistake_count: 0,
+                hint_used: false,
+                skipped: false,
+                duration_ms: 900,
+                wpm: 75.0,
+                accuracy: 100.0,
+                combo_at_end: 2,
+                manual_rating: Some(4),
+                key_events: vec![],
+            })
+            .unwrap();
+        }
+        // Cursor left on last word must not bounce it back into an empty caught-up queue.
+        db.save_session_cursor("gre", "dictation", Some(&initial[7].id), 8)
+            .unwrap();
+        let caught_up = db.get_practice_queue("gre", "dictation", 60).unwrap();
+        assert!(caught_up.is_empty());
+
+        // Explicit review-ahead returns all 8 words ordered oldest-reviewed first.
+        let ahead = db.get_practice_queue("gre", "ahead", 60).unwrap();
+        assert_eq!(ahead.len(), 8);
+        assert_eq!(ahead[0].id, initial[0].id);
+        assert_eq!(ahead[7].id, initial[7].id);
     }
 }

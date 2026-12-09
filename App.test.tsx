@@ -648,3 +648,34 @@ test("falls back to GitHub tags Atom feed when REST API is rate-limited", async 
   await app.waitFor("id:update-prompt-banner");
   expect(app.texts().some((text) => text.includes("v1.3.0"))).toBe(true);
 });
+
+test("does not repeat mastered words back-to-back and shows caught-up panel with review-ahead", async () => {
+  const { app } = await openVoca({ dbPath: tempDbPath("no_repeat_caught_up") });
+
+  await app.keyboard.press("mod+3");
+  await app.waitFor("id:decks-view");
+  await app.type("id:import-deck-name-input", "Mini Deck");
+  await app.type("id:import-content-input", "- alpha: 第一词\n- beta: 第二词");
+  await app.press("id:submit-paste-import-btn");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Mini Deck")));
+
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:command-palette");
+  await app.type("id:command-palette", "Mini Deck");
+  await app.waitUntil(() => app.texts().includes("我的导入词书Mini Deck（2 词 · 待复习 0）"));
+  await app.press("我的导入词书Mini Deck（2 词 · 待复习 0）");
+
+  await app.waitUntil(() => app.texts().includes("第一词"));
+  await app.type("id:typing-input", "alpha");
+  await app.waitUntil(() => app.texts().includes("第二词"));
+  await app.type("id:typing-input", "beta");
+
+  // Deck is now caught up: beta must NOT repeat back-to-back.
+  await app.waitFor("id:deck-caught-up-panel");
+  expect(app.texts()).toContain("本词书当前已全部学完");
+  expect(app.shows("id:review-ahead-btn")).toBe(true);
+
+  // Clicking Review Ahead starts from the oldest-reviewed word (alpha), not beta.
+  await app.press("id:review-ahead-btn");
+  await app.waitUntil(() => app.texts().includes("第一词"));
+});
