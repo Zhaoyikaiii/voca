@@ -1,4 +1,4 @@
-import { reduceMotion, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
 import { defaultGlobalShortcut } from "../settings";
 import type { VocaStore } from "../store";
@@ -22,6 +22,24 @@ export function SettingsView(props: SettingsViewProps) {
   const shortcutDraft = signal(props.store.settings().globalShortcut);
   const palette = () => getPalette();
   const cfg = () => props.store.settings();
+
+  async function copyMcpConfig(): Promise<void> {
+    const dbPath = props.store.session().dbPath;
+    const config = {
+      mcpServers: {
+        voca: {
+          command: "voca-mcp",
+          args: dbPath && dbPath !== ":memory:" ? ["--db", dbPath] : [],
+        },
+      },
+    };
+    try {
+      await Clipboard.writeText(JSON.stringify(config, null, 2));
+      props.store.showToast(props.store.messages().store.mcpConfigCopiedToast, "success");
+    } catch {
+      // Ignore clipboard write errors in restricted environments.
+    }
+  }
   const msg = () => props.store.messages().settings;
 
   const formatBytes = (bytes: number): string => {
@@ -661,6 +679,50 @@ export function SettingsView(props: SettingsViewProps) {
           </View>
         </View>
 
+        <Text style={{ fontSize: 10, color: palette().textMuted }}>
+          {msg().dbPathLabel(props.store.session().dbPath)}
+        </Text>
+      </View>
+
+      {/* Agent MCP Integration */}
+      <View
+        testID="mcp-settings-section"
+        style={{
+          padding: 12,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: palette().border,
+          backgroundColor: palette().surface,
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().textPrimary }}>
+              {msg().mcpSection}
+            </Text>
+            <Text style={{ fontSize: 11, color: palette().textMuted }}>
+              {msg().mcpDesc}
+            </Text>
+          </View>
+          <Button
+            testID="copy-mcp-config-btn"
+            onPress={() => void copyMcpConfig()}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 7,
+              backgroundColor: palette().accent,
+            }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>
+              {msg().mcpCopyConfigBtn}
+            </Text>
+          </Button>
+        </View>
+        <Text style={{ fontSize: 10, color: palette().textSecondary }}>
+          {msg().mcpToolsSummary}
+        </Text>
         <Text style={{ fontSize: 10, color: palette().textMuted }}>
           {msg().dbPathLabel(props.store.session().dbPath)}
         </Text>

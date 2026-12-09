@@ -1,5 +1,7 @@
 import { AudioPlayer, Sound } from "nsh";
 import { VocabUtils, type VocabEngine, type WordCard } from "voca-native";
+
+export type SpeakableWord = Pick<WordCard, "spelling" | "audioUsUrl" | "audioUkUrl">;
 import backspaceWav from "../assets/sounds/backspace.wav";
 import blueKeyWav from "../assets/sounds/blue_key.wav";
 import completeWav from "../assets/sounds/complete.wav";
@@ -135,7 +137,7 @@ export class SoundEngine {
 
   async speakWord(
     engine: VocabEngine,
-    card: WordCard,
+    card: SpeakableWord,
     accent: Accent,
     settings: VocaSettings,
   ): Promise<boolean> {

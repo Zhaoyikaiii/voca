@@ -27,6 +27,7 @@ import { ImportExportView } from "./src/components/ImportExportView";
 import { PracticeStage } from "./src/components/PracticeStage";
 import { SettingsView } from "./src/components/SettingsView";
 import { StatsView } from "./src/components/StatsView";
+import { WordbookView } from "./src/components/WordbookView";
 import { localizeDeckName } from "./src/i18n";
 import { createVocaStore, type VocaStore } from "./src/store";
 import { getPalette } from "./src/theme";
@@ -134,6 +135,7 @@ function MainContent(props: MainContentProps) {
     safeBindKey("mod+2", () => props.store.openView("stats"), { when: "always" }),
     safeBindKey("mod+3", () => props.store.openView("decks"), { when: "always" }),
     safeBindKey("mod+4", () => props.store.openView("settings"), { when: "always" }),
+    safeBindKey("mod+5", () => props.store.openView("wordbook"), { when: "always" }),
     safeBindKey("mod+,", () => props.store.openView("settings"), { when: "always" }),
     safeBindKey(
       "alt+d",
@@ -274,6 +276,7 @@ function MainContent(props: MainContentProps) {
       "2": () => props.store.openView("stats"),
       "3": () => props.store.openView("decks"),
       "4": () => props.store.openView("settings"),
+      "5": () => props.store.openView("wordbook"),
     };
 
     if (view === "stats") {
@@ -349,6 +352,7 @@ function MainContent(props: MainContentProps) {
     { id: "stats", label: msg().nav.stats, keystroke: "mod+2" },
     { id: "decks", label: msg().nav.decks, keystroke: "mod+3" },
     { id: "settings", label: msg().nav.settings, keystroke: "mod+4" },
+    { id: "wordbook", label: msg().nav.wordbook, keystroke: "mod+5" },
   ];
 
   const isWindows = platform.os === "windows";
@@ -418,7 +422,7 @@ function MainContent(props: MainContentProps) {
                 fontSize: 11,
                 fontWeight: "500",
                 color: palette().textSecondary,
-                maxWidth: 112,
+                maxWidth: 94,
                 numberOfLines: 1,
               }}
             >
@@ -449,8 +453,8 @@ function MainContent(props: MainContentProps) {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 4,
-                paddingHorizontal: 6,
+                gap: 3,
+                paddingHorizontal: 5,
                 paddingVertical: 4,
                 borderRadius: 6,
                 backgroundColor:
@@ -657,6 +661,8 @@ function MainContent(props: MainContentProps) {
           <StatsView store={props.store} onOpenPopout={props.onOpenStatsPopout} />
         ) : props.store.activeView() === "decks" ? (
           <ImportExportView store={props.store} />
+        ) : props.store.activeView() === "wordbook" ? (
+          <WordbookView store={props.store} />
         ) : (
           <SettingsView
             store={props.store}
@@ -797,6 +803,7 @@ function VocaApp() {
   }
 
   const showMainWindow = (targetView?: AppView) => {
+    store.syncExternalChanges();
     if (targetView) {
       store.openView(targetView);
     }
@@ -964,6 +971,10 @@ function VocaApp() {
             onSelect: () => showMainWindow("stats"),
           },
           {
+            label: trayMsg.openWordbook,
+            onSelect: () => showMainWindow("wordbook"),
+          },
+          {
             label: trayMsg.captureClipboard,
             onSelect: () => {
               showMainWindow("practice");
@@ -1017,6 +1028,17 @@ function VocaApp() {
     return () => clearInterval(timer);
   });
 
+  // Lightweight live-sync watcher for external MCP database writes (PRAGMA data_version)
+  effect(() => {
+    if (!store.ready() || !windowOpen()) {
+      return;
+    }
+    const timer = setInterval(() => {
+      store.syncExternalChanges();
+    }, 2500);
+    return () => clearInterval(timer);
+  });
+
   const stopReopen = desktopAvailable
     ? Application.on("reopen", () => showMainWindow())
     : () => {};
@@ -1067,8 +1089,11 @@ function VocaApp() {
         windowOpen.set(e.open);
       }}
       onFocusChange={(e) => {
-        if (e.focused && store.activeView() === "practice") {
-          store.requestTypingFocus();
+        if (e.focused) {
+          store.syncExternalChanges();
+          if (store.activeView() === "practice") {
+            store.requestTypingFocus();
+          }
         }
       }}
     >

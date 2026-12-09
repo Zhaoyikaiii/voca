@@ -679,3 +679,111 @@ test("does not repeat mastered words back-to-back and shows caught-up panel with
   await app.press("id:review-ahead-btn");
   await app.waitUntil(() => app.texts().includes("第一词"));
 });
+
+test("opens wordbook chronologically, masks meaning and spelling with click-to-reveal, shows phonetics and plays audio", async () => {
+  const { app } = await openVoca({ dbPath: tempDbPath("wordbook_flow") });
+
+  // Favorite "achieve" and complete it cleanly, then mistype and complete "believe".
+  await app.keyboard.press("mod+d");
+  await app.waitUntil(() => app.texts().includes("★ 已收藏"));
+  await app.type("id:typing-input", "achieve");
+  await app.waitUntil(() => app.texts().includes("相信；认为"));
+
+  await app.type("id:typing-input", "zbelieve");
+  await app.waitUntil(() => app.texts().includes("收到；接收"));
+
+  // Open Wordbook via Mod+5.
+  await app.keyboard.press("mod+5");
+  await app.waitFor("id:wordbook-view");
+  expect(app.texts()).toContain("生词本");
+  expect(app.texts()).toContain("共 2 词");
+
+  // Both entries appear with visible IPA pronunciation.
+  expect(app.shows("id:wordbook-row-believe")).toBe(true);
+  expect(app.shows("id:wordbook-row-achieve")).toBe(true);
+  expect(app.shows("id:wordbook-phonetic-achieve")).toBe(true);
+  expect(app.shows("id:wordbook-phonetic-believe")).toBe(true);
+
+  // Default mask mode hides meanings until individually clicked.
+  expect(app.shows("id:wordbook-mask-meaning-achieve")).toBe(true);
+  expect(app.shows("id:wordbook-mask-meaning-believe")).toBe(true);
+  expect(app.texts()).not.toContain("实现；达到；取得");
+  expect(app.texts()).not.toContain("相信；认为");
+
+  // Click to reveal only "achieve"'s meaning; "believe" stays masked.
+  await app.press("id:wordbook-mask-meaning-achieve");
+  await app.waitUntil(() => app.texts().includes("实现；达到；取得"));
+  expect(app.shows("id:wordbook-mask-meaning-believe")).toBe(true);
+
+  // Switch to Mask Spelling mode via shortcut 'm': spelling is masked, meaning & IPA stay visible.
+  await app.keyboard.press("m");
+  await app.waitFor("id:wordbook-mask-spelling-achieve");
+  expect(app.shows("id:wordbook-mask-spelling-believe")).toBe(true);
+  expect(app.texts()).toContain("实现；达到；取得");
+  expect(app.shows("id:wordbook-phonetic-achieve")).toBe(true);
+
+  // Click masked spelling to reveal "achieve".
+  await app.press("id:wordbook-mask-spelling-achieve");
+  await app.waitFor("id:wordbook-spelling-achieve");
+
+  // Click pronunciation pill to play audio for "achieve".
+  const audioCountBefore = app
+    .audio()
+    .filter((call) => call.command === "open" && call.src.includes("achieve")).length;
+  await app.press("id:wordbook-speak-achieve");
+  await app.waitUntil(
+    () =>
+      app
+        .audio()
+        .filter((call) => call.command === "open" && call.src.includes("achieve")).length >
+      audioCountBefore,
+  );
+
+  // Filter tabs: Saved ('w') shows only achieve; Mistakes ('e') shows only believe; All ('q') shows both.
+  await app.keyboard.press("w");
+  await app.waitUntil(() => !app.shows("id:wordbook-row-believe"));
+  expect(app.shows("id:wordbook-row-achieve")).toBe(true);
+
+  await app.keyboard.press("e");
+  await app.waitUntil(() => app.shows("id:wordbook-row-believe"));
+  expect(app.shows("id:wordbook-row-achieve")).toBe(false);
+
+  await app.keyboard.press("q");
+  await app.waitUntil(() => app.shows("id:wordbook-row-achieve"));
+  expect(app.shows("id:wordbook-row-believe")).toBe(true);
+
+  // Chronological sort toggle ('s') switches to Oldest-first.
+  await app.keyboard.press("s");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("最早优先")));
+
+  // Accent toggle ('a') switches phonetics/playback to UK.
+  await app.keyboard.press("a");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("英音")));
+
+  // Verify pure English UI has no CJK characters in Wordbook view.
+  await app.keyboard.press("mod+4");
+  await app.waitFor("id:settings-view");
+  await app.keyboard.press("i");
+  await app.waitUntil(() => app.texts().includes("Preferences"));
+  await app.keyboard.press("mod+5");
+  await app.waitFor("id:wordbook-view");
+  expect(app.texts()).toContain("Wordbook");
+  expect(app.texts().some((text) => CJK_RE.test(text))).toBe(false);
+});
+
+test("copies MCP server JSON configuration with active db path from Settings", async () => {
+  const dbPath = tempDbPath("mcp_settings");
+  const { app } = await openVoca({ dbPath });
+
+  await app.keyboard.press("mod+4");
+  await app.waitFor("id:mcp-settings-section");
+  expect(app.texts()).toContain("Agent MCP 集成");
+
+  await app.press("id:copy-mcp-config-btn");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes("voca-mcp"));
+  const parsed = JSON.parse(app.clipboard() ?? "{}") as {
+    mcpServers?: { voca?: { command?: string; args?: string[] } };
+  };
+  expect(parsed.mcpServers?.voca?.command).toBe("voca-mcp");
+  expect(parsed.mcpServers?.voca?.args).toEqual(["--db", dbPath]);
+});

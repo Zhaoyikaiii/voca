@@ -6,6 +6,7 @@ export interface Messages {
     stats: string;
     decks: string;
     settings: string;
+    wordbook: string;
   };
   header: {
     pinA11y: string;
@@ -45,6 +46,7 @@ export interface Messages {
     practiceNow: string;
     switchDeck: string;
     openStats: string;
+    openWordbook: string;
     captureClipboard: string;
     reminders: string;
     checkUpdates: string;
@@ -217,6 +219,10 @@ export interface Messages {
     updatesStatusUpToDate: (version: string) => string;
     updatesStatusError: (reason: string) => string;
     updatesOpenBtn: (tag: string) => string;
+    mcpSection: string;
+    mcpDesc: string;
+    mcpCopyConfigBtn: string;
+    mcpToolsSummary: string;
     dbPathLabel: (path: string) => string;
   };
   palette: {
@@ -251,7 +257,45 @@ export interface Messages {
     navStats: string;
     navDecks: string;
     navSettings: string;
+    navWordbook: string;
     deckItem: (name: string, total: number, due: number) => string;
+  };
+  wordbook: {
+    title: string;
+    subtitle: string;
+    countSummary: (count: number) => string;
+    searchPlaceholder: string;
+    filterAll: string;
+    filterFavorites: string;
+    filterMistakes: string;
+    maskMeaning: string;
+    maskSpelling: string;
+    maskNone: string;
+    sortNewest: string;
+    sortOldest: string;
+    accentUs: string;
+    accentUk: string;
+    revealAllBtn: string;
+    hideAllBtn: string;
+    dateToday: string;
+    dateYesterday: string;
+    groupCount: (count: number) => string;
+    badgeFavorite: string;
+    badgeMistake: (count: number) => string;
+    badgeHint: (count: number) => string;
+    maskedMeaningHint: string;
+    maskedSpellingHint: (len: number) => string;
+    speakA11y: (spelling: string) => string;
+    practiceBtn: string;
+    favoriteA11y: string;
+    unfavoriteA11y: string;
+    revealRowA11y: string;
+    tipMasking: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    emptyFiltered: string;
+    goPracticeBtn: string;
+    startMistakePracticeBtn: string;
   };
   store: {
     dailyGoalSet: (goal: number) => string;
@@ -303,6 +347,10 @@ export interface Messages {
     updateSkippedToast: (tag: string) => string;
     updateNotifTitle: string;
     updateNotifBody: (latestTag: string, currentVersion: string) => string;
+    mcpImportedToast: (deckName: string, count: number) => string;
+    mcpWordbookToast: (count: number) => string;
+    mcpTargetSwitchedToast: (deckName: string) => string;
+    mcpConfigCopiedToast: string;
   };
 }
 
@@ -312,6 +360,7 @@ const EN_MESSAGES: Messages = {
     stats: "Stats",
     decks: "Decks",
     settings: "Settings",
+    wordbook: "Words",
   },
   header: {
     pinA11y: "Toggle window pin and auto-hide",
@@ -352,6 +401,7 @@ const EN_MESSAGES: Messages = {
     practiceNow: "Practice Now",
     switchDeck: "Switch Deck",
     openStats: "Open Analytics",
+    openWordbook: "Open Wordbook",
     captureClipboard: "Capture Clipboard Word",
     reminders: "Micro-Review Reminders",
     checkUpdates: "Check for Updates…",
@@ -570,6 +620,11 @@ const EN_MESSAGES: Messages = {
     updatesStatusUpToDate: (version) => `Up to date (v${version})`,
     updatesStatusError: (reason) => `Update check failed (${reason})`,
     updatesOpenBtn: (tag) => `Update to ${tag}`,
+    mcpSection: "Agent MCP Integration",
+    mcpDesc: "Allow external AI agents to inspect study progress and import words directly for practice",
+    mcpCopyConfigBtn: "Copy MCP Config",
+    mcpToolsSummary:
+      "Tools: get_study_status · list_decks · list_words · get_wordbook · import_words · add_to_wordbook · set_practice_target",
     dbPathLabel: (path) => `SQLite database: ${path}`,
   },
   palette: {
@@ -604,7 +659,45 @@ const EN_MESSAGES: Messages = {
     navStats: "Open Analytics & Keystroke Heatmap",
     navDecks: "Decks & Import / Export (JSON / CSV / MD / .apkg)",
     navSettings: "Preferences (Language / Shortcuts / Audio / Reminders)",
+    navWordbook: "Open Wordbook (Timeline, Masking & Pronunciation)",
     deckItem: (name, total, due) => `${name} (${total} words · ${due} due)`,
+  },
+  wordbook: {
+    title: "Wordbook",
+    subtitle: "Chronological review of saved & missed words with masking and phonetics",
+    countSummary: (count) => `${count} ${count === 1 ? "word" : "words"}`,
+    searchPlaceholder: "Filter by spelling, meaning, or IPA…",
+    filterAll: "All",
+    filterFavorites: "Saved",
+    filterMistakes: "Mistakes",
+    maskMeaning: "Mask Meaning",
+    maskSpelling: "Mask Spelling",
+    maskNone: "Show All",
+    sortNewest: "Newest",
+    sortOldest: "Oldest",
+    accentUs: "US",
+    accentUk: "UK",
+    revealAllBtn: "Reveal All",
+    hideAllBtn: "Re-mask",
+    dateToday: "Today",
+    dateYesterday: "Yesterday",
+    groupCount: (count) => `${count}`,
+    badgeFavorite: "★ Saved",
+    badgeMistake: (count) => `Missed ×${count}`,
+    badgeHint: (count) => `Hint ×${count}`,
+    maskedMeaningHint: "Click to reveal meaning",
+    maskedSpellingHint: (len) => `${"•".repeat(Math.min(10, Math.max(4, len)))} (${len})`,
+    speakA11y: (spelling) => `Play pronunciation for ${spelling}`,
+    practiceBtn: "Drill",
+    favoriteA11y: "Save to wordbook",
+    unfavoriteA11y: "Remove from favorites",
+    revealRowA11y: "Toggle masked content",
+    tipMasking: "Click any masked cell to peek · Click speaker or IPA to hear pronunciation",
+    emptyTitle: "Your wordbook is empty",
+    emptyDesc: "Favorite words (⌘D), capture from clipboard, or any missed/hinted words during practice will appear here chronologically.",
+    emptyFiltered: "No words match the current filter or search query.",
+    goPracticeBtn: "Back to Practice",
+    startMistakePracticeBtn: "Drill Mistakes",
   },
   store: {
     dailyGoalSet: (goal) => `Daily goal set to ${goal} words`,
@@ -662,6 +755,11 @@ const EN_MESSAGES: Messages = {
     updateNotifTitle: "Voca · Update Available",
     updateNotifBody: (latestTag, currentVersion) =>
       `New version ${latestTag} is available (current v${currentVersion}). Open Voca to update.`,
+    mcpImportedToast: (deckName, count) =>
+      `Imported "${deckName}" (+${count} words) via MCP — ready to practice`,
+    mcpWordbookToast: (count) => `Added ${count} words to Wordbook via MCP`,
+    mcpTargetSwitchedToast: (deckName) => `Switched practice target via MCP: ${deckName}`,
+    mcpConfigCopiedToast: "Copied MCP client JSON configuration to clipboard",
   },
 };
 
@@ -671,6 +769,7 @@ const ZH_MESSAGES: Messages = {
     stats: "统计",
     decks: "词书",
     settings: "设置",
+    wordbook: "生词本",
   },
   header: {
     pinA11y: "切换窗口置顶与失焦收起",
@@ -711,6 +810,7 @@ const ZH_MESSAGES: Messages = {
     practiceNow: "立即练习",
     switchDeck: "切换词书",
     openStats: "打开统计看板",
+    openWordbook: "打开生词本",
     captureClipboard: "剪贴板速收生词",
     reminders: "微复习提醒",
     checkUpdates: "检查更新…",
@@ -929,6 +1029,11 @@ const ZH_MESSAGES: Messages = {
     updatesStatusUpToDate: (version) => `已是最新版本（v${version}）`,
     updatesStatusError: (reason) => `检查更新失败（${reason}）`,
     updatesOpenBtn: (tag) => `前往更新 ${tag}`,
+    mcpSection: "Agent MCP 集成",
+    mcpDesc: "允许外部 AI Agent 查询当前背诵进度与生词本，并直接导入单词到 Voca 开始练习",
+    mcpCopyConfigBtn: "复制 MCP 配置",
+    mcpToolsSummary:
+      "工具：get_study_status · list_decks · list_words · get_wordbook · import_words · add_to_wordbook · set_practice_target",
     dbPathLabel: (path) => `SQLite 词库路径：${path}`,
   },
   palette: {
@@ -964,7 +1069,45 @@ const ZH_MESSAGES: Messages = {
     navStats: "打开学习统计看板与键位热图",
     navDecks: "词书导入与备份导出（JSON / CSV / MD / .apkg）",
     navSettings: "偏好设置（语言 / 快捷键 / 音效 / 动效 / 提醒）",
+    navWordbook: "打开生词本（按时间线遮挡复习与查看读音）",
     deckItem: (name, total, due) => `${name}（${total} 词 · 待复习 ${due}）`,
+  },
+  wordbook: {
+    title: "生词本",
+    subtitle: "按时间顺序汇总收藏生词与练习错词，支持遮挡自测与音标朗读",
+    countSummary: (count) => `共 ${count} 词`,
+    searchPlaceholder: "搜索拼写、释义或音标…",
+    filterAll: "全部",
+    filterFavorites: "收藏",
+    filterMistakes: "错词",
+    maskMeaning: "遮挡释义",
+    maskSpelling: "遮挡拼写",
+    maskNone: "全部显示",
+    sortNewest: "最新优先",
+    sortOldest: "最早优先",
+    accentUs: "美音",
+    accentUk: "英音",
+    revealAllBtn: "临时全显",
+    hideAllBtn: "恢复遮挡",
+    dateToday: "今天",
+    dateYesterday: "昨天",
+    groupCount: (count) => `${count} 词`,
+    badgeFavorite: "★ 收藏",
+    badgeMistake: (count) => `错 ${count} 次`,
+    badgeHint: (count) => `提示 ${count} 次`,
+    maskedMeaningHint: "点击揭晓释义",
+    maskedSpellingHint: (len) => `${"•".repeat(Math.min(10, Math.max(4, len)))} (${len}字母)`,
+    speakA11y: (spelling) => `播放 ${spelling} 发音`,
+    practiceBtn: "练习",
+    favoriteA11y: "加入收藏",
+    unfavoriteA11y: "取消收藏",
+    revealRowA11y: "点击切换该词遮挡状态",
+    tipMasking: "点击遮挡区可单独揭晓 · 点击音标/喇叭播放读音",
+    emptyTitle: "生词本暂时为空",
+    emptyDesc: "练习中按 ⌘D 收藏生词、剪贴板速收单词，或拼写出错/使用提示的词都会自动按时间归档到这里。",
+    emptyFiltered: "当前筛选或搜索条件下暂无匹配词条。",
+    goPracticeBtn: "去背单词",
+    startMistakePracticeBtn: "错词回炉",
   },
   store: {
     dailyGoalSet: (goal) => `每日目标已设为 ${goal} 词`,
@@ -1020,6 +1163,11 @@ const ZH_MESSAGES: Messages = {
     updateNotifTitle: "Voca · 发现新版本",
     updateNotifBody: (latestTag, currentVersion) =>
       `检测到新版本 ${latestTag}（当前 v${currentVersion}），点击打开 Voca 进行更新。`,
+    mcpImportedToast: (deckName, count) =>
+      `已通过 MCP 导入「${deckName}」(+${count} 词)，可直接开始练习`,
+    mcpWordbookToast: (count) => `已通过 MCP 收录 ${count} 个生词到生词本`,
+    mcpTargetSwitchedToast: (deckName) => `已通过 MCP 切换练习词书：${deckName}`,
+    mcpConfigCopiedToast: "已复制 MCP 客户端 JSON 配置到剪贴板",
   },
 };
 

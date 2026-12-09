@@ -5,6 +5,7 @@ mod db;
 mod decks;
 mod fsrs;
 mod importer;
+pub mod mcp;
 mod models;
 
 use std::path::PathBuf;
@@ -15,8 +16,9 @@ use nsh_core::prelude::*;
 use crate::db::{extract_clipboard_word, VocabDb};
 pub use crate::models::{
     AudioCacheStatus, BigramWeakness, ClipboardCaptureResult, DeckInfo, DeckProgressBar,
-    ExportPayload, HeatmapDay, ImportOutcome, KeyEventInput, KeyStatSummary, ReviewInput,
-    ReviewOutcome, SessionState, StatsDashboard, WordCard, WordEditInput, WordSearchHit, WpmPoint,
+    ExportPayload, ExternalSyncNotice, HeatmapDay, ImportOutcome, KeyEventInput, KeyStatSummary,
+    ReviewInput, ReviewOutcome, SessionState, StatsDashboard, WordCard, WordEditInput,
+    WordSearchHit, WordbookEntry, WpmPoint,
 };
 
 /// Registers Voca's native Rust engine and helper utilities for TSX.
@@ -181,6 +183,24 @@ impl VocabEngine {
     pub fn search_words(&self, query: String, limit: u32) -> Result<Vec<WordSearchHit>, String> {
         let guard = self.db.lock().map_err(|_| "Database lock poisoned".to_owned())?;
         guard.search_words(&query, limit)
+    }
+
+    /// Lists chronological wordbook entries (favorites and/or mistakes) with optional search and sort order.
+    pub fn list_wordbook(
+        &self,
+        filter: String,
+        sort_order: String,
+        query: String,
+        limit: u32,
+    ) -> Result<Vec<WordbookEntry>, String> {
+        let guard = self.db.lock().map_err(|_| "Database lock poisoned".to_owned())?;
+        guard.list_wordbook(&filter, &sort_order, &query, limit)
+    }
+
+    /// Returns SQLite data_version and the latest external sync notice (e.g. from voca-mcp).
+    pub fn get_external_sync_notice(&self) -> Result<ExternalSyncNotice, String> {
+        let guard = self.db.lock().map_err(|_| "Database lock poisoned".to_owned())?;
+        guard.get_external_sync_notice()
     }
 
     /// Imports a deck from JSON, CSV, or Markdown text.

@@ -378,3 +378,73 @@ pub struct WordEditInput {
     /// Updated Chinese example translation.
     pub example_zh: String,
 }
+
+/// Chronological vocabulary notebook entry combining saved favorites and missed words.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsObject)]
+pub struct WordbookEntry {
+    /// Representative word identifier for jumping to practice or toggling bookmark.
+    pub word_id: String,
+    /// Parent deck identifier.
+    pub deck_id: String,
+    /// Parent deck display name.
+    pub deck_name: String,
+    /// Normalized English word spelling.
+    pub spelling: String,
+    /// American English IPA phonetic transcription.
+    pub phonetic_us: String,
+    /// British English IPA phonetic transcription.
+    pub phonetic_uk: String,
+    /// Concise Chinese definition.
+    pub meaning_zh: String,
+    /// Concise English definition.
+    pub meaning_en: String,
+    /// Part of speech abbreviation.
+    pub pos: String,
+    /// English example sentence.
+    pub example_en: String,
+    /// Chinese example translation.
+    pub example_zh: String,
+    /// Remote US pronunciation audio URL.
+    pub audio_us_url: String,
+    /// Remote UK pronunciation audio URL.
+    pub audio_uk_url: String,
+    /// Whether the word is bookmarked or captured in the personal wordbook.
+    pub is_favorite: bool,
+    /// Whether the word has recorded mistakes, hints, or low FSRS ratings.
+    pub is_mistake: bool,
+    /// Total mistaken keystrokes recorded across reviews.
+    pub mistake_count: u32,
+    /// Total hint requests recorded across reviews.
+    pub hint_count: u32,
+    /// Total FSRS lapses recorded.
+    pub lapses: u32,
+    /// Current FSRS state (new, learning, review, relearning).
+    pub fsrs_state: String,
+    /// Effective chronological timestamp in Unix milliseconds.
+    pub recorded_at: i64,
+    /// Local calendar date string (YYYY-MM-DD) for timeline grouping.
+    pub date_key: String,
+    /// Local clock timestamp string (HH:MM).
+    pub time_label: String,
+}
+
+/// External database update notice (e.g. written by voca-mcp) for live desktop refresh.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsObject)]
+pub struct ExternalSyncNotice {
+    /// SQLite PRAGMA data_version observed on this connection.
+    pub data_version: i64,
+    /// Unix millisecond timestamp of the latest external event (0 if none).
+    pub event_at: i64,
+    /// Event kind: "import", "wordbook", "practice_target", or "".
+    pub kind: String,
+    /// Affected deck identifier.
+    pub deck_id: String,
+    /// Affected deck display name.
+    pub deck_name: String,
+    /// Requested practice mode (empty if unchanged).
+    pub mode: String,
+    /// Number of imported or added words.
+    pub word_count: u32,
+    /// Whether the desktop client should switch active practice target immediately.
+    pub activate: bool,
+}

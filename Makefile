@@ -30,13 +30,14 @@ Available targets:
   make test        Run Rust unit tests and NSH headless E2E tests
   make test-rust   Run only Rust unit tests in ext/voca-native
   make build       Build release JS/bytecode and assets
+  make build-mcp   Build release voca-mcp stdio MCP server binary
   make package     Package installable app for TARGET=$(TARGET)
   make fmt         Format Rust code in ext/voca-native
   make clippy      Run clippy on ext/voca-native
   make clean       Remove .nsh output and Rust target artifacts
 endef
 
-.PHONY: help run dev check test test-rust build package fmt clippy clean
+.PHONY: help run dev check test test-rust build build-mcp package fmt clippy clean
 
 help: ## Show available targets
 	$(info $(HELP_TEXT))
@@ -59,6 +60,9 @@ test-rust: ## Run only Rust unit tests
 
 build: ## Build release bundle
 	$(NSH) build --release
+
+build-mcp: ## Build standalone voca-mcp stdio MCP server binary
+	$(CARGO) build --manifest-path $(NATIVE_MANIFEST) --release --bin voca-mcp
 
 package: ## Package installable app (override with TARGET=windows|macos|linux)
 	$(NSH) package --target $(TARGET)

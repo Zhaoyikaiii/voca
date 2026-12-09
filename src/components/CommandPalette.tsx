@@ -3,7 +3,7 @@ import { Command, Dialog, type CommandEntry, type CommandGroup, type CommandItem
 import { getLocalizedModes, localizeDeckName, resolveWordMeaning } from "../i18n";
 import type { VocaStore } from "../store";
 import { getPalette } from "../theme";
-import type { PracticeMode } from "../types";
+import type { AppView, PracticeMode } from "../types";
 
 interface CommandPaletteProps {
   store: VocaStore;
@@ -165,6 +165,27 @@ export function CommandPalette(props: CommandPaletteProps) {
         group: m.groupNavigation,
         shortcut: "mod+,",
       },
+      {
+        id: "view:wordbook",
+        label: m.navWordbook,
+        keywords: [
+          "wordbook",
+          "notebook",
+          "vocab",
+          "mistakes",
+          "favorites",
+          "mask",
+          "phonetic",
+          "生词本",
+          "生题本",
+          "错题本",
+          "遮挡",
+          "读法",
+          "音标",
+        ],
+        group: m.groupNavigation,
+        shortcut: "mod+5",
+      },
     );
 
     const localizedModes = getLocalizedModes(lang);
@@ -239,7 +260,7 @@ export function CommandPalette(props: CommandPaletteProps) {
     }
     if (id.startsWith("view:")) {
       props.store.closePalette();
-      props.store.openView(id.slice(5) as "stats" | "decks" | "settings");
+      props.store.openView(id.slice(5) as AppView);
       return;
     }
 

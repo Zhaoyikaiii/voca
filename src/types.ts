@@ -6,7 +6,13 @@ export type PracticeMode =
   | "mistake"
   | "weakness";
 
-export type AppView = "practice" | "stats" | "decks" | "settings";
+export type AppView = "practice" | "stats" | "decks" | "settings" | "wordbook";
+
+export type WordbookFilter = "all" | "favorites" | "mistakes";
+
+export type WordbookSort = "desc" | "asc";
+
+export type WordbookMaskMode = "meaning" | "spelling" | "none";
 
 export type SoundPreset = "red" | "blue" | "wood";
 

@@ -43,6 +43,7 @@ src/
     ├── CommandPalette.tsx     Mod+K virtualized command palette & cross-deck word search
     ├── StatsView.tsx          12-week heatmap, WPM/accuracy trend, deck mastery & ANSI key map
     ├── ImportExportView.tsx   Deck management, JSON/CSV/Markdown/.apkg import & clipboard export
+    ├── WordbookView.tsx       Chronological wordbook with masking review, IPA phonetics & audio playback
     ├── SettingsView.tsx       Language, global hotkey conflict check, audio, cache & reminders
     └── HintBadge.tsx          Platform-aware compact keycap badge component
 ext/voca-native/               Rust SQLite WAL store, FSRS-5 scheduler, importer & analytics
@@ -58,7 +59,7 @@ assets/                        Application icon, tray icon & 7 pre-decoded WAV s
 | Toggle Popup Window (customizable) | `⌘⇧K` | `Alt+Shift+K` |
 | Open Command Palette | `⌘K` (or `⌥D`) | `Ctrl+K` (or `Alt+D`) |
 | Toggle Pin / Auto-Hide on Blur | `⌘P` | `Ctrl+P` |
-| Switch to Practice / Stats / Decks / Settings | `⌘1` / `⌘2` / `⌘3` / `⌘4` (or `⌘,`) | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` (or `Ctrl+,`) |
+| Switch to Practice / Stats / Decks / Settings / Wordbook | `⌘1` / `⌘2` / `⌘3` / `⌘4` (or `⌘,`) / `⌘5` | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` (or `Ctrl+,`) / `Ctrl+5` |
 | Dismiss Overlay / Back to Practice / Hide Popup | `Esc` | `Esc` |
 
 ### Practice Stage
@@ -78,7 +79,8 @@ assets/                        Application icon, tray icon & 7 pre-decoded WAV s
 
 ### Single-Key View Shortcuts (When No Input Is Focused)
 
-- **Any Non-Typing View**: `1`–`4` switch between Practice, Stats, Decks, and Settings.
+- **Any Non-Typing View**: `1`–`5` switch between Practice, Stats, Decks, Settings, and Wordbook.
+- **Wordbook View**: `Q`/`W`/`E` filter All/Saved/Mistakes, `M` cycle Mask mode (Mask Meaning / Mask Spelling / Show All), `R` temporarily Reveal All / Re-mask, `S` toggle Newest/Oldest chronological order, `A` toggle US/UK accent.
 - **Stats View**: `O` pop out standalone analytics window, `W` launch 20-word Weakness Drill.
 - **Decks View**: `I` import local file, `X` submit pasted deck, `Q`/`W`/`E`/`R`/`T`/`Y`/`U`/`O` open decks 1–8.
 - **Settings View**: `I` toggle Language (`ZH`/`EN`), `T` cycle Appearance theme, `G` cycle Daily Goal, `L` toggle Mistake Policy, `C` toggle 3-Step Micro-Cycle, `A` toggle Auto-Play on Word Appear, `V` toggle Keystroke Audio, `B` cycle Sound Preset, `X` clear Audio Cache, `R` toggle Micro-Review Reminders, `U` check for updates.
@@ -101,6 +103,7 @@ make test-rust                # cargo test --manifest-path ext/voca-native/Cargo
 
 # Build release bundle and package native app
 make build                    # nsh build --release
+make build-mcp                # Build release voca-mcp stdio MCP server binary
 make package                  # nsh package --target macos|windows|linux (auto-detected)
 nsh package --target macos    # Produces .nsh/out/Voca.app
 
@@ -109,3 +112,41 @@ make fmt                      # cargo fmt --manifest-path ext/voca-native/Cargo.
 make clippy                   # cargo clippy --manifest-path ext/voca-native/Cargo.toml --all-targets
 make clean                    # Remove .nsh output and Rust target artifacts
 ```
+
+## Agent MCP Integration (`voca-mcp`)
+
+Voca includes a standalone stdio MCP server (`voca-mcp`) sharing the exact same SQLite WAL database (`vocab.db`) with the desktop app. External AI agents (Claude Code, Cursor, Antigravity, Codex, etc.) can inspect your live study status and import new words directly for immediate practice — the running Voca desktop app automatically detects external writes via SQLite `PRAGMA data_version` and refreshes your queue and Wordbook in real time.
+
+### Build & Configure
+
+```sh
+make build-mcp
+# Binary path: ext/voca-native/target/release/voca-mcp
+```
+
+Add to your MCP client config (or click **Copy MCP Config** in Voca Settings):
+
+```json
+{
+  "mcpServers": {
+    "voca": {
+      "command": "/absolute/path/to/voca/ext/voca-native/target/release/voca-mcp"
+    }
+  }
+}
+```
+
+Pass `--db /path/to/vocab.db` or set `VOCA_DB_PATH` if you use a non-default database location.
+
+### Available MCP Tools & Resources
+
+| Tool / Resource | Description |
+| --- | --- |
+| `get_study_status` | Current active deck/mode, today's goal progress, due counts, streak, WPM/accuracy, deck mastery, weak bigrams, and upcoming queue |
+| `list_decks` | All built-in, personal, and custom decks with mastered/learning/new/due counts |
+| `list_words` | Inspect specific words and FSRS progress (`new`/`due`/`learning`/`mastered`/`favorite`) with search |
+| `get_wordbook` | Chronological Wordbook (favorites & mistakes) with timestamps, mistake/hint counts, and IPA phonetics |
+| `import_words` | Import structured words or Markdown/CSV/JSON into a deck (auto-enriches phonetics/examples, optional `add_to_wordbook` & `activate_for_practice`) |
+| `add_to_wordbook` | Add words directly into the chronological Personal Wordbook |
+| `set_practice_target` | Switch Voca's active deck and practice mode immediately |
+| `voca://status` · `voca://wordbook` | Live JSON MCP resources for attaching study context |

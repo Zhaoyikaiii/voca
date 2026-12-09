@@ -13,8 +13,9 @@ use crate::importer::{
 };
 use crate::models::{
     AudioCacheStatus, BigramWeakness, ClipboardCaptureResult, DeckInfo, DeckProgressBar,
-    ExportPayload, HeatmapDay, ImportOutcome, KeyStatSummary, ReviewInput, ReviewOutcome,
-    SessionState, StatsDashboard, WordCard, WordEditInput, WordSearchHit, WpmPoint,
+    ExportPayload, ExternalSyncNotice, HeatmapDay, ImportOutcome, KeyStatSummary, ReviewInput,
+    ReviewOutcome, SessionState, StatsDashboard, WordCard, WordEditInput, WordSearchHit,
+    WordbookEntry, WpmPoint,
 };
 
 const MS_PER_DAY: i64 = 86_400_000;
@@ -39,6 +40,14 @@ fn local_date_key(timestamp_ms: i64) -> String {
         .single()
         .map(|dt| dt.format("%Y-%m-%d").to_string())
         .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string())
+}
+
+fn local_time_label(timestamp_ms: i64) -> String {
+    Local
+        .timestamp_millis_opt(timestamp_ms)
+        .single()
+        .map(|dt| dt.format("%H:%M").to_string())
+        .unwrap_or_default()
 }
 
 fn sanitize_slug(raw: &str) -> String {
@@ -101,6 +110,8 @@ impl VocabDb {
             (conn, ":memory:".to_owned(), None)
         };
 
+        conn.busy_timeout(std::time::Duration::from_millis(5000))
+            .map_err(|err| format!("Failed to configure SQLite busy timeout: {err}"))?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(|err| format!("Failed to enable foreign keys: {err}"))?;
 
@@ -160,6 +171,7 @@ impl VocabDb {
                     audio_us_url TEXT NOT NULL DEFAULT '',
                     audio_uk_url TEXT NOT NULL DEFAULT '',
                     is_favorite INTEGER NOT NULL DEFAULT 0,
+                    favorited_at INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(deck_id, spelling)
                 );
 
@@ -219,6 +231,14 @@ impl VocabDb {
                     [],
                 )
                 .map_err(|err| format!("Failed to add meaning_en column: {err}"))?;
+        }
+        if !self.table_has_column("words", "favorited_at")? {
+            self.conn
+                .execute(
+                    "ALTER TABLE words ADD COLUMN favorited_at INTEGER NOT NULL DEFAULT 0",
+                    [],
+                )
+                .map_err(|err| format!("Failed to add favorited_at column: {err}"))?;
         }
         Ok(())
     }
@@ -1054,14 +1074,15 @@ impl VocabDb {
             .get_word(word_id)?
             .ok_or_else(|| format!("Word not found: {word_id}"))?;
         let next_fav = !word.is_favorite;
+        let fav_ts = if next_fav { now_unix_ms() } else { 0 };
 
         let tx = self
             .conn
             .transaction()
             .map_err(|err| format!("Failed to begin favorite transaction: {err}"))?;
         tx.execute(
-            "UPDATE words SET is_favorite = ?2 WHERE spelling = ?1",
-            params![word.spelling, if next_fav { 1 } else { 0 }],
+            "UPDATE words SET is_favorite = ?2, favorited_at = ?3 WHERE spelling = ?1",
+            params![word.spelling, if next_fav { 1 } else { 0 }, fav_ts],
         )
         .map_err(|err| format!("Failed to update favorite flag: {err}"))?;
 
@@ -1070,8 +1091,8 @@ impl VocabDb {
             tx.execute(
                 "INSERT OR IGNORE INTO words (
                     id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
-                    example_en, example_zh, audio_us_url, audio_uk_url, is_favorite
-                ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
+                    example_en, example_zh, audio_us_url, audio_uk_url, is_favorite, favorited_at
+                ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)",
                 params![
                     personal_word_id,
                     word.spelling,
@@ -1083,10 +1104,16 @@ impl VocabDb {
                     word.example_en,
                     word.example_zh,
                     word.audio_us_url,
-                    word.audio_uk_url
+                    word.audio_uk_url,
+                    fav_ts
                 ],
             )
             .map_err(|err| format!("Failed to copy word to personal deck: {err}"))?;
+            tx.execute(
+                "UPDATE words SET is_favorite = 1, favorited_at = ?2 WHERE id = ?1",
+                params![personal_word_id, fav_ts],
+            )
+            .map_err(|err| format!("Failed to stamp personal word favorite timestamp: {err}"))?;
             tx.execute(
                 "INSERT OR IGNORE INTO fsrs_cards (word_id) VALUES (?1)",
                 params![personal_word_id],
@@ -1168,7 +1195,14 @@ impl VocabDb {
             .ok_or_else(|| "Clipboard does not contain a valid English word".to_owned())?;
 
         let personal_word_id = format!("personal:{spelling}");
+        let capture_ts = now_unix_ms();
         if let Some(existing) = self.get_word(&personal_word_id)? {
+            self.conn
+                .execute(
+                    "UPDATE words SET is_favorite = 1, favorited_at = ?2 WHERE spelling = ?1",
+                    params![existing.spelling, capture_ts],
+                )
+                .map_err(|err| format!("Failed to refresh captured word timestamp: {err}"))?;
             return Ok(ClipboardCaptureResult {
                 word_id: existing.id,
                 deck_id: existing.deck_id,
@@ -1244,8 +1278,8 @@ impl VocabDb {
         tx.execute(
             "INSERT OR IGNORE INTO words (
                 id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
-                example_en, example_zh, audio_us_url, audio_uk_url, is_favorite
-            ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
+                example_en, example_zh, audio_us_url, audio_uk_url, is_favorite, favorited_at
+            ) VALUES (?1, 'personal', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)",
             params![
                 personal_word_id,
                 spelling,
@@ -1257,10 +1291,16 @@ impl VocabDb {
                 example_en,
                 example_zh,
                 us_url,
-                uk_url
+                uk_url,
+                capture_ts
             ],
         )
         .map_err(|err| format!("Failed to insert clipboard word: {err}"))?;
+        tx.execute(
+            "UPDATE words SET is_favorite = 1, favorited_at = ?2 WHERE spelling = ?1",
+            params![spelling, capture_ts],
+        )
+        .map_err(|err| format!("Failed to sync favorite flag for captured word: {err}"))?;
         tx.execute(
             "INSERT OR IGNORE INTO fsrs_cards (word_id) VALUES (?1)",
             params![personal_word_id],
@@ -1321,6 +1361,273 @@ impl VocabDb {
             hits.push(row.map_err(|err| format!("Failed to read word hit: {err}"))?);
         }
         Ok(hits)
+    }
+
+    pub fn list_wordbook(
+        &self,
+        filter: &str,
+        sort_order: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<WordbookEntry>, String> {
+        struct RawRow {
+            word_id: String,
+            deck_id: String,
+            deck_name: String,
+            spelling: String,
+            phonetic_us: String,
+            phonetic_uk: String,
+            meaning_zh: String,
+            meaning_en: String,
+            pos: String,
+            example_en: String,
+            example_zh: String,
+            audio_us_url: String,
+            audio_uk_url: String,
+            is_favorite: bool,
+            favorited_at: i64,
+            fsrs_state: String,
+            lapses: u32,
+            last_review_at: i64,
+            total_mistakes: u32,
+            total_hints: u32,
+            last_mistake_at: i64,
+            worst_rating: i64,
+            deck_created_at: i64,
+        }
+
+        struct MergedItem {
+            entry: WordbookEntry,
+            fav_at: i64,
+            mistake_at: i64,
+        }
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT w.id, w.deck_id, d.name, w.spelling,
+                        w.phonetic_us, w.phonetic_uk, w.meaning_zh, w.meaning_en,
+                        w.pos, w.example_en, w.example_zh, w.audio_us_url, w.audio_uk_url,
+                        w.is_favorite, w.favorited_at,
+                        c.state, c.lapses, c.last_review_at,
+                        COALESCE(r.total_mistakes, 0) AS total_mistakes,
+                        COALESCE(r.total_hints, 0) AS total_hints,
+                        COALESCE(r.last_mistake_at, 0) AS last_mistake_at,
+                        COALESCE(r.worst_rating, 3) AS worst_rating,
+                        d.created_at
+                 FROM words w
+                 JOIN decks d ON d.id = w.deck_id
+                 JOIN fsrs_cards c ON c.word_id = w.id
+                 LEFT JOIN (
+                     SELECT word_id,
+                            SUM(mistake_count) AS total_mistakes,
+                            SUM(hint_used) AS total_hints,
+                            MAX(CASE WHEN mistake_count > 0 OR hint_used > 0 OR rating <= 2 THEN reviewed_at ELSE 0 END) AS last_mistake_at,
+                            MIN(rating) AS worst_rating
+                     FROM review_logs
+                     GROUP BY word_id
+                 ) r ON r.word_id = w.id
+                 WHERE w.is_favorite = 1
+                    OR c.lapses > 0
+                    OR COALESCE(r.total_mistakes, 0) > 0
+                    OR COALESCE(r.total_hints, 0) > 0
+                    OR COALESCE(r.worst_rating, 3) <= 2",
+            )
+            .map_err(|err| format!("Failed to query wordbook: {err}"))?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(RawRow {
+                    word_id: row.get(0)?,
+                    deck_id: row.get(1)?,
+                    deck_name: row.get(2)?,
+                    spelling: row.get(3)?,
+                    phonetic_us: row.get(4)?,
+                    phonetic_uk: row.get(5)?,
+                    meaning_zh: row.get(6)?,
+                    meaning_en: row.get(7)?,
+                    pos: row.get(8)?,
+                    example_en: row.get(9)?,
+                    example_zh: row.get(10)?,
+                    audio_us_url: row.get(11)?,
+                    audio_uk_url: row.get(12)?,
+                    is_favorite: row.get::<_, i64>(13)? != 0,
+                    favorited_at: row.get(14)?,
+                    fsrs_state: row.get(15)?,
+                    lapses: row.get::<_, i64>(16)?.max(0) as u32,
+                    last_review_at: row.get(17)?,
+                    total_mistakes: row.get::<_, i64>(18)?.max(0) as u32,
+                    total_hints: row.get::<_, i64>(19)?.max(0) as u32,
+                    last_mistake_at: row.get(20)?,
+                    worst_rating: row.get(21)?,
+                    deck_created_at: row.get(22)?,
+                })
+            })
+            .map_err(|err| format!("Failed to read wordbook rows: {err}"))?;
+
+        let mut by_spelling: HashMap<String, MergedItem> = HashMap::new();
+        for row_res in rows {
+            let row = row_res.map_err(|err| format!("Failed to decode wordbook row: {err}"))?;
+            let row_is_mistake = row.lapses > 0
+                || row.total_mistakes > 0
+                || row.total_hints > 0
+                || row.worst_rating <= 2;
+
+            let row_fav_at = if row.is_favorite {
+                if row.favorited_at > 0 {
+                    row.favorited_at
+                } else if row.last_review_at > 0 {
+                    row.last_review_at
+                } else {
+                    row.deck_created_at
+                }
+            } else {
+                0
+            };
+
+            let row_mistake_at = if row_is_mistake {
+                if row.last_mistake_at > 0 {
+                    row.last_mistake_at
+                } else if row.last_review_at > 0 {
+                    row.last_review_at
+                } else {
+                    row.deck_created_at
+                }
+            } else {
+                0
+            };
+
+            let key = row.spelling.to_ascii_lowercase();
+            if let Some(existing) = by_spelling.get_mut(&key) {
+                existing.entry.is_favorite |= row.is_favorite;
+                existing.entry.is_mistake |= row_is_mistake;
+                existing.entry.mistake_count = existing
+                    .entry
+                    .mistake_count
+                    .saturating_add(row.total_mistakes);
+                existing.entry.hint_count =
+                    existing.entry.hint_count.saturating_add(row.total_hints);
+                existing.entry.lapses = existing.entry.lapses.saturating_add(row.lapses);
+                existing.fav_at = existing.fav_at.max(row_fav_at);
+                existing.mistake_at = existing.mistake_at.max(row_mistake_at);
+
+                // Prefer non-personal deck row as representative when both exist.
+                if existing.entry.deck_id == "personal" && row.deck_id != "personal" {
+                    existing.entry.word_id = row.word_id;
+                    existing.entry.deck_id = row.deck_id;
+                    existing.entry.deck_name = row.deck_name;
+                    existing.entry.fsrs_state = row.fsrs_state;
+                }
+                if existing.entry.phonetic_us.trim().is_empty() && !row.phonetic_us.trim().is_empty() {
+                    existing.entry.phonetic_us = row.phonetic_us;
+                }
+                if existing.entry.phonetic_uk.trim().is_empty() && !row.phonetic_uk.trim().is_empty() {
+                    existing.entry.phonetic_uk = row.phonetic_uk;
+                }
+                if existing.entry.meaning_zh.trim().is_empty() && !row.meaning_zh.trim().is_empty() {
+                    existing.entry.meaning_zh = row.meaning_zh;
+                }
+                if existing.entry.meaning_en.trim().is_empty() && !row.meaning_en.trim().is_empty() {
+                    existing.entry.meaning_en = row.meaning_en;
+                }
+                if existing.entry.pos.trim().is_empty() && !row.pos.trim().is_empty() {
+                    existing.entry.pos = row.pos;
+                }
+                if existing.entry.example_en.trim().is_empty() && !row.example_en.trim().is_empty() {
+                    existing.entry.example_en = row.example_en;
+                }
+                if existing.entry.example_zh.trim().is_empty() && !row.example_zh.trim().is_empty() {
+                    existing.entry.example_zh = row.example_zh;
+                }
+            } else {
+                by_spelling.insert(
+                    key,
+                    MergedItem {
+                        entry: WordbookEntry {
+                            word_id: row.word_id,
+                            deck_id: row.deck_id,
+                            deck_name: row.deck_name,
+                            spelling: row.spelling,
+                            phonetic_us: row.phonetic_us,
+                            phonetic_uk: row.phonetic_uk,
+                            meaning_zh: row.meaning_zh,
+                            meaning_en: row.meaning_en,
+                            pos: row.pos,
+                            example_en: row.example_en,
+                            example_zh: row.example_zh,
+                            audio_us_url: row.audio_us_url,
+                            audio_uk_url: row.audio_uk_url,
+                            is_favorite: row.is_favorite,
+                            is_mistake: row_is_mistake,
+                            mistake_count: row.total_mistakes,
+                            hint_count: row.total_hints,
+                            lapses: row.lapses,
+                            fsrs_state: row.fsrs_state,
+                            recorded_at: 0,
+                            date_key: String::new(),
+                            time_label: String::new(),
+                        },
+                        fav_at: row_fav_at,
+                        mistake_at: row_mistake_at,
+                    },
+                );
+            }
+        }
+
+        let norm_filter = filter.trim().to_ascii_lowercase();
+        let norm_query = query.trim().to_ascii_lowercase();
+        let fallback_now = now_unix_ms();
+
+        let mut items: Vec<WordbookEntry> = by_spelling
+            .into_values()
+            .filter_map(|mut merged| {
+                let keep = match norm_filter.as_str() {
+                    "favorites" => merged.entry.is_favorite,
+                    "mistakes" => merged.entry.is_mistake,
+                    _ => merged.entry.is_favorite || merged.entry.is_mistake,
+                };
+                if !keep {
+                    return None;
+                }
+                let ts = match norm_filter.as_str() {
+                    "favorites" => merged.fav_at,
+                    "mistakes" => merged.mistake_at,
+                    _ => merged.fav_at.max(merged.mistake_at),
+                };
+                let effective_ts = if ts > 0 { ts } else { fallback_now };
+                merged.entry.recorded_at = effective_ts;
+                merged.entry.date_key = local_date_key(effective_ts);
+                merged.entry.time_label = local_time_label(effective_ts);
+
+                if !norm_query.is_empty() {
+                    let matches = merged.entry.spelling.to_ascii_lowercase().contains(&norm_query)
+                        || merged.entry.meaning_zh.to_lowercase().contains(&norm_query)
+                        || merged.entry.meaning_en.to_ascii_lowercase().contains(&norm_query)
+                        || merged.entry.phonetic_us.to_ascii_lowercase().contains(&norm_query)
+                        || merged.entry.phonetic_uk.to_ascii_lowercase().contains(&norm_query);
+                    if !matches {
+                        return None;
+                    }
+                }
+                Some(merged.entry)
+            })
+            .collect();
+
+        let ascending = sort_order.eq_ignore_ascii_case("asc");
+        items.sort_by(|left, right| {
+            let ord = if ascending {
+                left.recorded_at.cmp(&right.recorded_at)
+            } else {
+                right.recorded_at.cmp(&left.recorded_at)
+            };
+            ord.then_with(|| left.spelling.cmp(&right.spelling))
+        });
+
+        let cap = limit.clamp(1, 500) as usize;
+        if items.len() > cap {
+            items.truncate(cap);
+        }
+        Ok(items)
     }
 
     fn insert_imported_words(
@@ -1410,6 +1717,394 @@ impl VocabDb {
             skipped_count,
             format: format.to_owned(),
         })
+    }
+
+    pub fn list_deck_words(
+        &self,
+        deck_id: Option<&str>,
+        status_filter: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<WordCard>, String> {
+        let now = now_unix_ms();
+        let trimmed_deck = deck_id.unwrap_or("").trim();
+        let norm_status = status_filter.trim().to_ascii_lowercase();
+        let norm_query = query.trim().to_ascii_lowercase();
+        let cap = limit.clamp(1, 500) as usize;
+
+        let sql = format!(
+            "SELECT {WORD_CARD_COLUMNS}
+             FROM words w
+             JOIN fsrs_cards c ON c.word_id = w.id
+             WHERE (?1 = '' OR w.deck_id = ?1)
+             ORDER BY
+                CASE
+                    WHEN c.state != 'new' AND c.due_at <= ?2 THEN 0
+                    WHEN c.state IN ('learning', 'relearning') THEN 1
+                    WHEN c.state = 'new' THEN 2
+                    ELSE 3
+                END,
+                c.due_at ASC,
+                w.rowid ASC"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|err| format!("Failed to query deck words: {err}"))?;
+        let rows = stmt
+            .query_map(params![trimmed_deck, now], Self::map_word_row)
+            .map_err(|err| format!("Failed to read deck words: {err}"))?;
+
+        let mut results = Vec::new();
+        for row in rows {
+            let card = row.map_err(|err| format!("Failed to decode deck word: {err}"))?;
+            let status_match = match norm_status.as_str() {
+                "due" => card.fsrs_state != "new" && card.due_at <= now,
+                "new" => card.fsrs_state == "new",
+                "learning" => {
+                    card.fsrs_state == "learning"
+                        || card.fsrs_state == "relearning"
+                        || (card.fsrs_state == "review" && card.stability < 7.0)
+                }
+                "mastered" => card.fsrs_state == "review" && card.stability >= 7.0,
+                "favorite" | "favorites" => card.is_favorite,
+                _ => true,
+            };
+            if !status_match {
+                continue;
+            }
+            if !norm_query.is_empty() {
+                let matched = card.spelling.to_ascii_lowercase().contains(&norm_query)
+                    || card.meaning_zh.to_lowercase().contains(&norm_query)
+                    || card.meaning_en.to_ascii_lowercase().contains(&norm_query)
+                    || card.phonetic_us.to_ascii_lowercase().contains(&norm_query)
+                    || card.phonetic_uk.to_ascii_lowercase().contains(&norm_query);
+                if !matched {
+                    continue;
+                }
+            }
+            results.push(card);
+            if results.len() >= cap {
+                break;
+            }
+        }
+        Ok(results)
+    }
+
+    pub fn record_external_sync_event(
+        &self,
+        kind: &str,
+        deck_id: &str,
+        deck_name: &str,
+        mode: &str,
+        word_count: u32,
+        activate: bool,
+    ) -> Result<(), String> {
+        let payload = serde_json::json!({
+            "event_at": now_unix_ms(),
+            "kind": kind,
+            "deck_id": deck_id,
+            "deck_name": deck_name,
+            "mode": mode,
+            "word_count": word_count,
+            "activate": activate,
+        });
+        self.set_state("external_sync_event", &payload.to_string())
+    }
+
+    pub fn get_external_sync_notice(&self) -> Result<ExternalSyncNotice, String> {
+        let data_version: i64 = self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap_or(0);
+        let mut notice = ExternalSyncNotice {
+            data_version,
+            ..Default::default()
+        };
+        if let Some(raw) = self.get_state("external_sync_event")?
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            notice.event_at = val.get("event_at").and_then(|v| v.as_i64()).unwrap_or(0);
+            notice.kind = val
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            notice.deck_id = val
+                .get("deck_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            notice.deck_name = val
+                .get("deck_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            notice.mode = val
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            notice.word_count = val
+                .get("word_count")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            notice.activate = val
+                .get("activate")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+        }
+        Ok(notice)
+    }
+
+    fn enrich_imported_word(&self, mut item: ImportedWord) -> ImportedWord {
+        if let Some(seed) = lookup_builtin_word(&item.spelling) {
+            if item.phonetic_us.trim().is_empty() {
+                item.phonetic_us = seed.phonetic_us.to_owned();
+            }
+            if item.phonetic_uk.trim().is_empty() {
+                item.phonetic_uk = seed.phonetic_uk.to_owned();
+            }
+            if item.meaning_zh.trim().is_empty() {
+                item.meaning_zh = seed.meaning_zh.to_owned();
+            }
+            if item.meaning_en.trim().is_empty() {
+                item.meaning_en = seed.meaning_en.to_owned();
+            }
+            if item.pos.trim().is_empty() {
+                item.pos = seed.pos.to_owned();
+            }
+            if item.example_en.trim().is_empty() {
+                item.example_en = seed.example_en.to_owned();
+            }
+            if item.example_zh.trim().is_empty() {
+                item.example_zh = seed.example_zh.to_owned();
+            }
+        }
+        if item.phonetic_uk.trim().is_empty() && !item.phonetic_us.trim().is_empty() {
+            item.phonetic_uk = item.phonetic_us.clone();
+        }
+        item
+    }
+
+    fn resolve_existing_deck(&self, deck_ref: &str) -> Result<Option<(String, String)>, String> {
+        let trimmed = deck_ref.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        self.conn
+            .query_row(
+                "SELECT id, name FROM decks WHERE id = ?1 OR lower(name) = lower(?1) LIMIT 1",
+                params![trimmed],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(|err| format!("Failed to resolve deck {trimmed}: {err}"))
+    }
+
+    pub fn import_structured_words(
+        &mut self,
+        deck_name: &str,
+        format: &str,
+        words: Vec<ImportedWord>,
+        add_to_wordbook: bool,
+        activate_for_practice: bool,
+        mode: Option<&str>,
+    ) -> Result<ImportOutcome, String> {
+        if words.is_empty() {
+            return Err("No valid English words to import".to_owned());
+        }
+
+        let trimmed_name = deck_name.trim();
+        let existing = self.resolve_existing_deck(trimmed_name)?;
+        let (deck_id, final_name) = if let Some((id, name)) = existing {
+            (id, name)
+        } else {
+            let name = if trimmed_name.is_empty() {
+                "MCP Imported Deck".to_owned()
+            } else {
+                trimmed_name.to_owned()
+            };
+            (format!("custom_{}", sanitize_slug(&name)), name)
+        };
+
+        let enriched: Vec<ImportedWord> = words
+            .into_iter()
+            .map(|w| self.enrich_imported_word(w))
+            .collect();
+        let now = now_unix_ms();
+        let fav_flag = if add_to_wordbook || deck_id == "personal" { 1 } else { 0 };
+        let fav_ts = if fav_flag == 1 { now } else { 0 };
+
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|err| format!("Failed to begin structured import transaction: {err}"))?;
+        tx.execute(
+            "INSERT OR IGNORE INTO decks (id, name, source, language, word_count, created_at)
+             VALUES (?1, ?2, ?3, 'en', 0, ?4)",
+            params![deck_id, final_name, format, now],
+        )
+        .map_err(|err| format!("Failed to create deck for MCP import: {err}"))?;
+
+        let mut imported_count = 0u32;
+        let mut skipped_count = 0u32;
+        let mut seen = HashSet::new();
+
+        for item in enriched {
+            if !seen.insert(item.spelling.clone()) {
+                skipped_count += 1;
+                continue;
+            }
+            let word_id = format!("{deck_id}:{}", item.spelling);
+            let us_url = audio_url(&item.spelling, "us");
+            let uk_url = audio_url(&item.spelling, "uk");
+            let inserted = tx
+                .execute(
+                    "INSERT OR IGNORE INTO words (
+                        id, deck_id, spelling, phonetic_us, phonetic_uk, meaning_zh, meaning_en, pos,
+                        example_en, example_zh, audio_us_url, audio_uk_url, is_favorite, favorited_at
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                    params![
+                        word_id,
+                        deck_id,
+                        item.spelling,
+                        item.phonetic_us,
+                        item.phonetic_uk,
+                        item.meaning_zh,
+                        item.meaning_en,
+                        item.pos,
+                        item.example_en,
+                        item.example_zh,
+                        us_url,
+                        uk_url,
+                        fav_flag,
+                        fav_ts
+                    ],
+                )
+                .map_err(|err| format!("Failed to insert MCP word {}: {err}", item.spelling))?;
+
+            if inserted > 0 {
+                tx.execute(
+                    "INSERT OR IGNORE INTO fsrs_cards (word_id) VALUES (?1)",
+                    params![word_id],
+                )
+                .map_err(|err| format!("Failed to create FSRS card: {err}"))?;
+                imported_count += 1;
+            } else {
+                // Backfill non-empty fields on existing duplicate word if provided, and refresh favorite if requested.
+                if fav_flag == 1 {
+                    tx.execute(
+                        "UPDATE words SET is_favorite = 1, favorited_at = ?2 WHERE spelling = ?1",
+                        params![item.spelling, fav_ts],
+                    )
+                    .map_err(|err| format!("Failed to mark existing word favorite: {err}"))?;
+                }
+                skipped_count += 1;
+            }
+        }
+
+        tx.execute(
+            "UPDATE decks SET word_count = (SELECT COUNT(*) FROM words WHERE deck_id = ?1) WHERE id = ?1",
+            params![deck_id],
+        )
+        .map_err(|err| format!("Failed to refresh deck word count: {err}"))?;
+
+        let validated_mode = mode
+            .map(str::trim)
+            .filter(|m| {
+                matches!(
+                    *m,
+                    "dictation" | "listening" | "copy" | "cloze" | "mistake" | "weakness"
+                )
+            })
+            .unwrap_or("");
+
+        if activate_for_practice {
+            tx.execute(
+                "INSERT INTO app_state (key, value) VALUES ('active_deck_id', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![deck_id],
+            )
+            .map_err(|err| format!("Failed to activate imported deck: {err}"))?;
+            tx.execute(
+                "INSERT INTO app_state (key, value) VALUES ('current_word_id', '')
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [],
+            )
+            .map_err(|err| format!("Failed to clear cursor for imported deck: {err}"))?;
+            if !validated_mode.is_empty() {
+                tx.execute(
+                    "INSERT INTO app_state (key, value) VALUES ('active_mode', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![validated_mode],
+                )
+                .map_err(|err| format!("Failed to update active mode: {err}"))?;
+            }
+        }
+
+        tx.commit()
+            .map_err(|err| format!("Failed to commit MCP import transaction: {err}"))?;
+
+        let sync_kind = if deck_id == "personal" { "wordbook" } else { "import" };
+        let _ = self.record_external_sync_event(
+            sync_kind,
+            &deck_id,
+            &final_name,
+            validated_mode,
+            if imported_count > 0 { imported_count } else { skipped_count },
+            activate_for_practice,
+        );
+
+        Ok(ImportOutcome {
+            deck_id,
+            deck_name: final_name,
+            imported_count,
+            skipped_count,
+            format: format.to_owned(),
+        })
+    }
+
+    pub fn set_practice_target(
+        &self,
+        deck_ref: &str,
+        mode: Option<&str>,
+    ) -> Result<SessionState, String> {
+        let (deck_id, deck_name) = self
+            .resolve_existing_deck(deck_ref)?
+            .ok_or_else(|| format!("Deck not found: {deck_ref}"))?;
+
+        let validated_mode = match mode.map(str::trim).filter(|m| !m.is_empty()) {
+            Some(m)
+                if matches!(
+                    m,
+                    "dictation" | "listening" | "copy" | "cloze" | "mistake" | "weakness"
+                ) =>
+            {
+                m
+            }
+            Some(other) => {
+                return Err(format!(
+                    "Invalid practice mode '{other}'. Expected one of: dictation, listening, copy, cloze, mistake, weakness"
+                ));
+            }
+            None => "",
+        };
+
+        self.set_state("active_deck_id", &deck_id)?;
+        self.set_state("current_word_id", "")?;
+        if !validated_mode.is_empty() {
+            self.set_state("active_mode", validated_mode)?;
+        }
+        let _ = self.record_external_sync_event(
+            "practice_target",
+            &deck_id,
+            &deck_name,
+            validated_mode,
+            0,
+            true,
+        );
+        self.get_session_state()
     }
 
     pub fn import_text_deck(
@@ -2072,6 +2767,7 @@ mod tests {
                     audio_us_url TEXT NOT NULL DEFAULT '',
                     audio_uk_url TEXT NOT NULL DEFAULT '',
                     is_favorite INTEGER NOT NULL DEFAULT 0,
+                    favorited_at INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(deck_id, spelling)
                 );
                 CREATE TABLE fsrs_cards (
@@ -2212,5 +2908,87 @@ mod tests {
         assert_eq!(ahead.len(), 8);
         assert_eq!(ahead[0].id, initial[0].id);
         assert_eq!(ahead[7].id, initial[7].id);
+    }
+
+    #[test]
+    fn wordbook_merges_favorites_and_mistakes_chronologically_with_filters_and_dedup() {
+        let mut db = VocabDb::open(None).unwrap();
+        assert!(db.list_wordbook("all", "desc", "", 100).unwrap().is_empty());
+
+        // 1) Favorite "achieve" -> copied into personal deck too, must still deduplicate to 1 row.
+        assert!(db.toggle_favorite("cet4:achieve").unwrap());
+        let after_fav = db.list_wordbook("all", "desc", "", 100).unwrap();
+        assert_eq!(after_fav.len(), 1);
+        assert_eq!(after_fav[0].spelling, "achieve");
+        assert!(after_fav[0].is_favorite);
+        assert!(!after_fav[0].is_mistake);
+        assert!(!after_fav[0].phonetic_us.is_empty());
+        assert_eq!(after_fav[0].date_key.len(), 10);
+
+        // Stamp "achieve" slightly earlier so chronological sort ordering is deterministic.
+        let earlier = after_fav[0].recorded_at - 120_000;
+        db.conn
+            .execute(
+                "UPDATE words SET favorited_at = ?1 WHERE spelling = 'achieve'",
+                params![earlier],
+            )
+            .unwrap();
+
+        // 2) Record a mistake on "believe".
+        db.record_review(&ReviewInput {
+            word_id: "cet4:believe".to_owned(),
+            mode: "dictation".to_owned(),
+            mistake_count: 2,
+            hint_used: false,
+            skipped: false,
+            duration_ms: 1400,
+            wpm: 45.0,
+            accuracy: 78.0,
+            combo_at_end: 0,
+            manual_rating: None,
+            key_events: vec![],
+        })
+        .unwrap();
+
+        // Newest-first puts "believe" before "achieve"; oldest-first reverses them.
+        let desc = db.list_wordbook("all", "desc", "", 100).unwrap();
+        assert_eq!(desc.len(), 2);
+        assert_eq!(desc[0].spelling, "believe");
+        assert!(desc[0].is_mistake);
+        assert!(!desc[0].is_favorite);
+        assert_eq!(desc[0].mistake_count, 2);
+        assert_eq!(desc[1].spelling, "achieve");
+
+        let asc = db.list_wordbook("all", "asc", "", 100).unwrap();
+        assert_eq!(asc.len(), 2);
+        assert_eq!(asc[0].spelling, "achieve");
+        assert_eq!(asc[1].spelling, "believe");
+
+        // Filters isolate favorites vs mistakes cleanly.
+        let favs = db.list_wordbook("favorites", "desc", "", 100).unwrap();
+        assert_eq!(favs.len(), 1);
+        assert_eq!(favs[0].spelling, "achieve");
+
+        let mistakes = db.list_wordbook("mistakes", "desc", "", 100).unwrap();
+        assert_eq!(mistakes.len(), 1);
+        assert_eq!(mistakes[0].spelling, "believe");
+
+        // Favoriting "believe" merges both flags onto a single deduplicated row.
+        assert!(db.toggle_favorite("cet4:believe").unwrap());
+        let merged = db.list_wordbook("all", "desc", "", 100).unwrap();
+        assert_eq!(merged.len(), 2);
+        let believe_entry = merged.iter().find(|e| e.spelling == "believe").unwrap();
+        assert!(believe_entry.is_favorite);
+        assert!(believe_entry.is_mistake);
+        assert_eq!(believe_entry.mistake_count, 2);
+
+        // Search works by spelling, Chinese meaning, and IPA phonetic.
+        let by_zh = db.list_wordbook("all", "desc", "相信", 100).unwrap();
+        assert_eq!(by_zh.len(), 1);
+        assert_eq!(by_zh[0].spelling, "believe");
+
+        let by_ipa = db.list_wordbook("all", "desc", "tʃiːv", 100).unwrap();
+        assert_eq!(by_ipa.len(), 1);
+        assert_eq!(by_ipa[0].spelling, "achieve");
     }
 }

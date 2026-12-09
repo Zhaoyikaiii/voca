@@ -6,6 +6,10 @@ publish = false
 
 [workspace]
 
+[[bin]]
+name = "voca-mcp"
+path = "src/bin/voca-mcp.rs"
+
 [dependencies]
 nsh-core = "0.8.1"
 rusqlite = { version = "0.32", features = ["bundled"] }

@@ -10,6 +10,7 @@ import {
   type KeyEventInput,
   type SessionState,
   type StatsDashboard,
+  type WordbookEntry,
   type WordCard,
   type WordEditInput,
   type WordSearchHit,
@@ -22,7 +23,7 @@ import {
   loadSettings,
   saveSettings,
 } from "./settings";
-import { SoundEngine } from "./sound";
+import { SoundEngine, type SpeakableWord } from "./sound";
 import {
   formatLocalizedRating,
   getLocalizedModeMeta,
@@ -39,6 +40,9 @@ import {
   type PracticeMode,
   type ToastNotice,
   type VocaSettings,
+  type WordbookFilter,
+  type WordbookMaskMode,
+  type WordbookSort,
 } from "./types";
 import {
   checkLatestTagUpdate,
@@ -126,6 +130,11 @@ export function createVocaStore() {
   const decks = signal<DeckInfo[]>([]);
   const stats = signal<StatsDashboard>(EMPTY_STATS);
   const audioCache = signal<AudioCacheStatus>(EMPTY_CACHE);
+  const wordbookEntries = signal<WordbookEntry[]>([]);
+  const wordbookFilter = signal<WordbookFilter>("all");
+  const wordbookSort = signal<WordbookSort>("desc");
+  const wordbookQuery = signal("");
+  const wordbookMaskMode = signal<WordbookMaskMode>("meaning");
 
   const queue = signal<QueueEntry[]>([]);
   const activeDeckId = signal("cet4");
@@ -180,6 +189,8 @@ export function createVocaStore() {
   let lastReviewTimer: ReturnType<typeof setTimeout> | null = null;
   let focusCallback: (() => void) | null = null;
   let viewHintActions: Record<string, () => void> = {};
+  let lastExternalDataVersion = -1;
+  let lastExternalEventAt = 0;
 
   const currentEntry = (): QueueEntry | null => {
     const items = queue();
@@ -321,6 +332,109 @@ export function createVocaStore() {
     }
   }
 
+  function refreshWordbook(): void {
+    if (!engine) {
+      return;
+    }
+    try {
+      wordbookEntries.set(
+        engine.listWordbook(wordbookFilter(), wordbookSort(), wordbookQuery(), 300),
+      );
+    } catch {
+      // Keep last known snapshot.
+    }
+  }
+
+  function syncExternalChanges(): boolean {
+    if (disposed || !engine) {
+      return false;
+    }
+    try {
+      const notice = engine.getExternalSyncNotice();
+      const versionChanged =
+        lastExternalDataVersion >= 0 && notice.dataVersion !== lastExternalDataVersion;
+      const eventChanged = notice.eventAt > 0 && notice.eventAt !== lastExternalEventAt;
+      if (!versionChanged && !eventChanged) {
+        if (lastExternalDataVersion < 0) {
+          lastExternalDataVersion = notice.dataVersion;
+          lastExternalEventAt = notice.eventAt;
+        }
+        return false;
+      }
+
+      lastExternalDataVersion = notice.dataVersion;
+      lastExternalEventAt = notice.eventAt;
+
+      refreshMeta();
+      refreshWordbook();
+      if (activeView() === "stats") {
+        refreshStats();
+      }
+
+      const freshSession = engine.getSessionState();
+      const targetDeckId = notice.deckId || freshSession.activeDeckId;
+      const targetMode = normalizeMode(notice.mode || freshSession.activeMode);
+      const canReloadQueue = typed().length === 0 && !editingWord();
+
+      if (notice.activate && canReloadQueue && targetDeckId) {
+        loadQueueFor(targetDeckId, targetMode);
+      } else if (canReloadQueue && targetDeckId === activeDeckId() && queue().length === 0) {
+        loadQueueFor(activeDeckId(), activeMode());
+      }
+
+      if (eventChanged) {
+        const displayDeck = localizeDeckName(
+          targetDeckId,
+          notice.deckName || targetDeckId,
+          language(),
+        );
+        if (notice.kind === "wordbook") {
+          showToast(messages().store.mcpWordbookToast(Math.max(1, notice.wordCount)), "success", 3600);
+        } else if (notice.kind === "practice_target") {
+          showToast(messages().store.mcpTargetSwitchedToast(displayDeck), "info", 3200);
+        } else if (notice.kind === "import") {
+          showToast(
+            messages().store.mcpImportedToast(displayDeck, Math.max(1, notice.wordCount)),
+            "success",
+            3600,
+          );
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function setWordbookFilter(filter: WordbookFilter): void {
+    wordbookFilter.set(filter);
+    refreshWordbook();
+  }
+
+  function setWordbookSort(sort: WordbookSort): void {
+    wordbookSort.set(sort);
+    refreshWordbook();
+  }
+
+  function toggleWordbookSort(): void {
+    setWordbookSort(wordbookSort() === "desc" ? "asc" : "desc");
+  }
+
+  function setWordbookQuery(query: string): void {
+    wordbookQuery.set(query);
+    refreshWordbook();
+  }
+
+  function setWordbookMaskMode(mode: WordbookMaskMode): void {
+    wordbookMaskMode.set(mode);
+  }
+
+  function cycleWordbookMaskMode(): void {
+    const order: WordbookMaskMode[] = ["meaning", "spelling", "none"];
+    const idx = order.indexOf(wordbookMaskMode());
+    wordbookMaskMode.set(order[(idx + 1) % order.length]);
+  }
+
   function maybeAutoPlayCurrentWord(force = false): void {
     if (disposed || !engine || queue().length === 0) {
       return;
@@ -402,6 +516,14 @@ export function createVocaStore() {
 
       if (initialEntries.length > 0) {
         persistCursor(restoredDeck, restoredMode, initialEntries[0].card.id, restoredSession.combo);
+      }
+
+      try {
+        const initNotice = engine.getExternalSyncNotice();
+        lastExternalDataVersion = initNotice.dataVersion;
+        lastExternalEventAt = initNotice.eventAt;
+      } catch {
+        // Ignore sync snapshot init error.
       }
 
       await soundEngine.preload();
@@ -1006,10 +1128,55 @@ export function createVocaStore() {
       ),
     );
     refreshMeta();
+    if (activeView() === "wordbook") {
+      refreshWordbook();
+    }
     showToast(
       isFav ? messages().store.favAdded(card.spelling) : messages().store.favRemoved(card.spelling),
       "success",
     );
+  }
+
+  function toggleWordbookFavorite(wordId: string, spelling: string): void {
+    if (!engine) {
+      return;
+    }
+    const isFav = engine.toggleFavorite(wordId);
+    const lower = spelling.toLowerCase();
+    queue.update((items) =>
+      items.map((item) =>
+        item.card.spelling.toLowerCase() === lower
+          ? { ...item, card: { ...item.card, isFavorite: isFav } }
+          : item,
+      ),
+    );
+    refreshMeta();
+    refreshWordbook();
+    showToast(
+      isFav ? messages().store.favAdded(spelling) : messages().store.favRemoved(spelling),
+      "success",
+    );
+  }
+
+  async function speakWordEntry(entry: SpeakableWord, accentOverride?: Accent): Promise<void> {
+    const activeEngine = engine;
+    if (disposed || !activeEngine) {
+      return;
+    }
+    const currentSettings = settings();
+    const accent = accentOverride ?? currentSettings.accent;
+    const played = await soundEngine.speakWord(activeEngine, entry, accent, currentSettings);
+    if (disposed || engine !== activeEngine) {
+      return;
+    }
+    try {
+      audioCache.set(activeEngine.audioCacheStatus());
+    } catch {
+      return;
+    }
+    if (!played) {
+      showToast(messages().store.audioUnavailable(entry.spelling), "warning", 2000);
+    }
   }
 
   function saveWordEdit(edit: WordEditInput): boolean {
@@ -1344,6 +1511,8 @@ export function createVocaStore() {
   function openView(view: AppView): void {
     if (view === "stats") {
       refreshStats();
+    } else if (view === "wordbook") {
+      refreshWordbook();
     } else if (view === "decks" || view === "settings") {
       refreshMeta();
     }
@@ -1423,6 +1592,11 @@ export function createVocaStore() {
     decks,
     stats,
     audioCache,
+    wordbookEntries,
+    wordbookFilter,
+    wordbookSort,
+    wordbookQuery,
+    wordbookMaskMode,
     queue,
     activeDeckId,
     activeMode,
@@ -1477,8 +1651,10 @@ export function createVocaStore() {
     clearCurrentInput,
     skipCurrentWord,
     toggleFavoriteCurrent,
+    toggleWordbookFavorite,
     saveWordEdit,
     speakCurrentWord,
+    speakWordEntry,
     toggleAccentAndSpeak,
     clearAudioCache,
     refreshClipboardCandidate,
@@ -1489,6 +1665,14 @@ export function createVocaStore() {
     exportDeck,
     refreshMeta,
     refreshStats,
+    refreshWordbook,
+    syncExternalChanges,
+    setWordbookFilter,
+    setWordbookSort,
+    toggleWordbookSort,
+    setWordbookQuery,
+    setWordbookMaskMode,
+    cycleWordbookMaskMode,
     sendMicroReviewNotification,
     checkForUpdates,
     openUpdateDownload,
