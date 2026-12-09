@@ -113,6 +113,8 @@ function CharacterSlot(props: CharSlotProps) {
         backgroundColor:
           status() === "flash" || status() === "wrong"
             ? getPalette().dangerSoft
+            : status() === "active"
+            ? getPalette().surface
             : "transparent",
         borderRadius: 6,
         transform: [{ scale }],
@@ -422,31 +424,27 @@ export function PracticeStage(props: PracticeStageProps) {
   const palette = () => getPalette();
 
   return (
-    <View
-      style={{
-        flex: 1,
-        paddingHorizontal: 20,
-        paddingVertical: 10,
-      }}
-    >
-      {props.store.editingWord() && props.store.currentCard() ? (
-        <WordEditorModal card={props.store.currentCard()!} store={props.store} />
-      ) : (
-        <View
-          testID="practice-card"
-          onPress={() => focusTypingInput()}
-          style={{
-            flex: 1,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            paddingHorizontal: 22,
-            paddingVertical: 14,
-            justifyContent: "space-between",
-            overflow: "hidden",
-          }}
-        >
+      <View
+        style={{
+          flex: 1,
+        }}
+      >
+        {props.store.editingWord() && props.store.currentCard() ? (
+          <View style={{ flex: 1, paddingHorizontal: 18, paddingVertical: 12 }}>
+            <WordEditorModal card={props.store.currentCard()!} store={props.store} />
+          </View>
+        ) : (
+          <View
+            testID="practice-card"
+            onPress={() => focusTypingInput()}
+            style={{
+              flex: 1,
+              paddingHorizontal: 26,
+              paddingVertical: 14,
+              justifyContent: "space-between",
+              overflow: "hidden",
+            }}
+          >
           <FeedbackCanvas
             pulse={() => props.store.completionPulse()}
             intensity={() => props.store.settings().effectIntensity}
@@ -460,10 +458,12 @@ export function PracticeStage(props: PracticeStageProps) {
                   paddingHorizontal: 8,
                   paddingVertical: 3,
                   borderRadius: 6,
-                  backgroundColor: palette().accentSoft,
+                  backgroundColor: palette().surfaceMuted,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
-                <Text testID="active-mode-badge" style={{ fontSize: 11, fontWeight: "600", color: palette().accent }}>
+                <Text testID="active-mode-badge" style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
                   {getModeMeta(props.store.activeMode()).label}
                 </Text>
               </View>
@@ -473,10 +473,12 @@ export function PracticeStage(props: PracticeStageProps) {
                     paddingHorizontal: 7,
                     paddingVertical: 3,
                     borderRadius: 6,
-                    backgroundColor: palette().surfaceMuted,
+                    backgroundColor: palette().surface,
+                    borderWidth: 1,
+                    borderColor: palette().border,
                   }}
                 >
-                  <Text style={{ fontSize: 11, color: palette().textSecondary }}>
+                  <Text style={{ fontSize: 11, color: palette().textMuted }}>
                     {fsrsLabel(props.store.currentCard()!.fsrsState)}
                   </Text>
                 </View>
@@ -489,6 +491,8 @@ export function PracticeStage(props: PracticeStageProps) {
                     paddingVertical: 3,
                     borderRadius: 6,
                     backgroundColor: palette().amberSoft,
+                    borderWidth: 1,
+                    borderColor: palette().amber,
                   }}
                 >
                   <Text style={{ fontSize: 11, fontWeight: "600", color: palette().amber }}>
@@ -509,6 +513,10 @@ export function PracticeStage(props: PracticeStageProps) {
                     backgroundColor: props.store.completionPulse().isMilestone
                       ? palette().amberSoft
                       : palette().emeraldSoft,
+                    borderWidth: 1,
+                    borderColor: props.store.completionPulse().isMilestone
+                      ? palette().amber
+                      : palette().emerald,
                   }}
                 >
                   <Text
@@ -533,7 +541,9 @@ export function PracticeStage(props: PracticeStageProps) {
                   paddingHorizontal: 8,
                   paddingVertical: 4,
                   borderRadius: 6,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>
@@ -551,7 +561,11 @@ export function PracticeStage(props: PracticeStageProps) {
                   borderRadius: 6,
                   backgroundColor: props.store.currentCard()?.isFavorite
                     ? palette().amberSoft
-                    : palette().surfaceMuted,
+                    : palette().surface,
+                  borderWidth: 1,
+                  borderColor: props.store.currentCard()?.isFavorite
+                    ? palette().amber
+                    : palette().border,
                 }}
               >
                 <Text
@@ -575,7 +589,9 @@ export function PracticeStage(props: PracticeStageProps) {
                   paddingHorizontal: 8,
                   paddingVertical: 4,
                   borderRadius: 6,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>编辑</Text>
@@ -710,19 +726,19 @@ export function PracticeStage(props: PracticeStageProps) {
                 </View>
               </View>
 
-              {/* Persistent native Input capture rail (unobscured for native & headless input) */}
+              {/* Persistent native Input capture rail (subtle frosted whisper pill) */}
               <View
                 style={{
-                  width: 340,
-                  height: 30,
-                  borderRadius: 8,
+                  width: 280,
+                  height: 28,
+                  borderRadius: 999,
                   borderWidth: 1,
                   borderColor: props.store.imeWarning()
                     ? palette().amber
                     : palette().border,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
                   justifyContent: "center",
-                  paddingHorizontal: 12,
+                  paddingHorizontal: 14,
                 }}
               >
                 <Input
@@ -826,7 +842,17 @@ export function PracticeStage(props: PracticeStageProps) {
           )}
 
           {/* Bottom card status strip: FSRS 1-4 override & inline action hints */}
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              paddingTop: 10,
+              borderTopWidth: 1,
+              borderTopColor: palette().border,
+            }}
+          >
             {props.store.lastReview() ? (
               <View testID="fsrs-override-bar" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>
@@ -843,7 +869,12 @@ export function PracticeStage(props: PracticeStageProps) {
                       backgroundColor:
                         props.store.lastReview()?.ratingCode === code
                           ? palette().accentSoft
-                          : palette().surfaceMuted,
+                          : palette().surface,
+                      borderWidth: 1,
+                      borderColor:
+                        props.store.lastReview()?.ratingCode === code
+                          ? palette().accent
+                          : palette().border,
                     }}
                   >
                     <Text
@@ -872,10 +903,12 @@ export function PracticeStage(props: PracticeStageProps) {
                 testID="hint-btn"
                 onPress={() => props.store.revealHint()}
                 style={{
-                  paddingHorizontal: 8,
+                  paddingHorizontal: 9,
                   paddingVertical: 3,
                   borderRadius: 6,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>提示字母</Text>
@@ -884,10 +917,12 @@ export function PracticeStage(props: PracticeStageProps) {
                 testID="skip-btn"
                 onPress={() => props.store.skipCurrentWord()}
                 style={{
-                  paddingHorizontal: 8,
+                  paddingHorizontal: 9,
                   paddingVertical: 3,
                   borderRadius: 6,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>跳过重练</Text>

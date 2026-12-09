@@ -142,14 +142,17 @@ export function SettingsView(props: SettingsViewProps) {
                   paddingVertical: 5,
                   borderRadius: 7,
                   backgroundColor:
-                    cfg().theme === item.id ? palette().accentSoft : palette().surfaceMuted,
+                    cfg().theme === item.id ? palette().surfaceActive : palette().surface,
+                  borderWidth: 1,
+                  borderColor:
+                    cfg().theme === item.id ? palette().borderStrong : palette().border,
                 }}
               >
                 <Text
                   style={{
                     fontSize: 11,
                     fontWeight: "600",
-                    color: cfg().theme === item.id ? palette().accent : palette().textSecondary,
+                    color: cfg().theme === item.id ? palette().textPrimary : palette().textMuted,
                   }}
                 >
                   {item.label}
@@ -188,8 +191,13 @@ export function SettingsView(props: SettingsViewProps) {
                   borderRadius: 7,
                   backgroundColor:
                     props.store.session().dailyGoal === goal
-                      ? palette().emeraldSoft
-                      : palette().surfaceMuted,
+                      ? palette().surfaceActive
+                      : palette().surface,
+                  borderWidth: 1,
+                  borderColor:
+                    props.store.session().dailyGoal === goal
+                      ? palette().borderStrong
+                      : palette().border,
                 }}
               >
                 <Text
@@ -198,8 +206,8 @@ export function SettingsView(props: SettingsViewProps) {
                     fontWeight: "600",
                     color:
                       props.store.session().dailyGoal === goal
-                        ? palette().emerald
-                        : palette().textSecondary,
+                        ? palette().textPrimary
+                        : palette().textMuted,
                   }}
                 >
                   {goal} 词
@@ -224,7 +232,10 @@ export function SettingsView(props: SettingsViewProps) {
                   paddingVertical: 5,
                   borderRadius: 7,
                   backgroundColor:
-                    cfg().mistakePolicy === item.id ? palette().accentSoft : palette().surfaceMuted,
+                    cfg().mistakePolicy === item.id ? palette().surfaceActive : palette().surface,
+                  borderWidth: 1,
+                  borderColor:
+                    cfg().mistakePolicy === item.id ? palette().borderStrong : palette().border,
                 }}
               >
                 <Text
@@ -232,7 +243,7 @@ export function SettingsView(props: SettingsViewProps) {
                     fontSize: 11,
                     fontWeight: "600",
                     color:
-                      cfg().mistakePolicy === item.id ? palette().accent : palette().textSecondary,
+                      cfg().mistakePolicy === item.id ? palette().textPrimary : palette().textMuted,
                   }}
                 >
                   {item.label}
@@ -297,7 +308,7 @@ export function SettingsView(props: SettingsViewProps) {
               height: 22,
               borderRadius: 11,
               padding: 2,
-              backgroundColor: cfg().soundEnabled ? palette().emerald : palette().slotUnderline,
+              backgroundColor: cfg().soundEnabled ? palette().accent : palette().slotUnderline,
             }}
             thumbStyle={{
               width: 18,
@@ -324,14 +335,17 @@ export function SettingsView(props: SettingsViewProps) {
                   paddingVertical: 5,
                   borderRadius: 7,
                   backgroundColor:
-                    cfg().soundPreset === item.id ? palette().accentSoft : palette().surfaceMuted,
+                    cfg().soundPreset === item.id ? palette().surfaceActive : palette().surface,
+                  borderWidth: 1,
+                  borderColor:
+                    cfg().soundPreset === item.id ? palette().borderStrong : palette().border,
                 }}
               >
                 <Text
                   style={{
                     fontSize: 11,
                     fontWeight: "600",
-                    color: cfg().soundPreset === item.id ? palette().accent : palette().textSecondary,
+                    color: cfg().soundPreset === item.id ? palette().textPrimary : palette().textMuted,
                   }}
                 >
                   {item.label}
@@ -363,7 +377,10 @@ export function SettingsView(props: SettingsViewProps) {
                   paddingVertical: 5,
                   borderRadius: 7,
                   backgroundColor:
-                    cfg().effectIntensity === item.id ? palette().accentSoft : palette().surfaceMuted,
+                    cfg().effectIntensity === item.id ? palette().surfaceActive : palette().surface,
+                  borderWidth: 1,
+                  borderColor:
+                    cfg().effectIntensity === item.id ? palette().borderStrong : palette().border,
                 }}
               >
                 <Text
@@ -371,7 +388,7 @@ export function SettingsView(props: SettingsViewProps) {
                     fontSize: 11,
                     fontWeight: "600",
                     color:
-                      cfg().effectIntensity === item.id ? palette().accent : palette().textSecondary,
+                      cfg().effectIntensity === item.id ? palette().textPrimary : palette().textMuted,
                   }}
                 >
                   {item.label}
@@ -498,13 +515,16 @@ export function SettingsView(props: SettingsViewProps) {
                   paddingVertical: 5,
                   borderRadius: 7,
                   backgroundColor:
-                    cfg().reminderIntervalMin === min ? palette().accentSoft : palette().surfaceMuted,
+                    cfg().reminderIntervalMin === min ? palette().surfaceActive : palette().surface,
+                  borderWidth: 1,
+                  borderColor:
+                    cfg().reminderIntervalMin === min ? palette().borderStrong : palette().border,
                 }}
               >
                 <Text
                   style={{
                     fontSize: 11,
-                    color: cfg().reminderIntervalMin === min ? palette().accent : palette().textSecondary,
+                    color: cfg().reminderIntervalMin === min ? palette().textPrimary : palette().textMuted,
                   }}
                 >
                   每 {min} 分钟

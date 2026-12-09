@@ -10,7 +10,7 @@ export function defaultGlobalShortcut(): string {
 
 export function createDefaultSettings(): VocaSettings {
   return {
-    theme: "system",
+    theme: "dark",
     pinned: false,
     globalShortcut: defaultGlobalShortcut(),
     soundEnabled: true,

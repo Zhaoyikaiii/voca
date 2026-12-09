@@ -246,10 +246,10 @@ export function CommandPalette(props: CommandPaletteProps) {
       }}
       style={{
         width: 540,
-        maxHeight: 360,
+        maxHeight: 368,
         alignSelf: "center",
-        marginTop: 42,
-        borderRadius: 14,
+        marginTop: 40,
+        borderRadius: 12,
         borderWidth: 1,
         borderColor: palette().borderStrong,
         backgroundColor: palette().surfaceElevated,
@@ -272,8 +272,8 @@ export function CommandPalette(props: CommandPaletteProps) {
           props.store.closePalette();
         }}
         searchBarStyle={{
-          paddingHorizontal: 14,
-          paddingVertical: 10,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
@@ -282,7 +282,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           color: palette().textPrimary,
         }}
         listStyle={{
-          maxHeight: 280,
+          maxHeight: 284,
           paddingVertical: 6,
           paddingHorizontal: 6,
         }}
@@ -291,7 +291,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           paddingTop: 8,
           paddingBottom: 4,
         }}
-        itemClass="rounded-lg px-2.5 py-2 focus:bg-accent/20"
+        itemClass="rounded-lg px-2.5 py-2 focus:bg-white/10"
         separatorStyle={{
           height: 1,
           marginVertical: 4,
@@ -306,7 +306,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
               {entry.checked ? (
-                <Text style={{ fontSize: 12, fontWeight: "700", color: palette().emerald }}>✓</Text>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: palette().accent }}>✓</Text>
               ) : null}
               <Text style={{ fontSize: 13, color: palette().textPrimary, numberOfLines: 1 }}>
                 {entry.label}

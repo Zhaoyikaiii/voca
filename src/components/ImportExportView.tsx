@@ -129,8 +129,9 @@ export function ImportExportView(props: ImportExportViewProps) {
               borderRadius: 10,
               borderWidth: 1,
               borderColor:
-                props.store.activeDeckId() === deck.id ? palette().accent : palette().border,
-              backgroundColor: palette().surface,
+                props.store.activeDeckId() === deck.id ? palette().borderStrong : palette().border,
+              backgroundColor:
+                props.store.activeDeckId() === deck.id ? palette().surfaceMuted : palette().surface,
               gap: 10,
             }}
           >
@@ -140,7 +141,7 @@ export function ImportExportView(props: ImportExportViewProps) {
                   {deck.name}
                 </Text>
                 {props.store.activeDeckId() === deck.id ? (
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: palette().emerald }}>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: palette().accent }}>
                     当前
                   </Text>
                 ) : null}
@@ -157,10 +158,12 @@ export function ImportExportView(props: ImportExportViewProps) {
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: 7,
-                  backgroundColor: palette().accentSoft,
+                  backgroundColor: palette().surfaceActive,
+                  borderWidth: 1,
+                  borderColor: palette().borderStrong,
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: "600", color: palette().accent }}>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textPrimary }}>
                   开始练习
                 </Text>
               </Button>
@@ -171,7 +174,9 @@ export function ImportExportView(props: ImportExportViewProps) {
                   paddingHorizontal: 8,
                   paddingVertical: 5,
                   borderRadius: 7,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>JSON</Text>
@@ -183,7 +188,9 @@ export function ImportExportView(props: ImportExportViewProps) {
                   paddingHorizontal: 8,
                   paddingVertical: 5,
                   borderRadius: 7,
-                  backgroundColor: palette().surfaceMuted,
+                  backgroundColor: palette().surface,
+                  borderWidth: 1,
+                  borderColor: palette().border,
                 }}
               >
                 <Text style={{ fontSize: 11, color: palette().textSecondary }}>CSV</Text>
@@ -235,14 +242,17 @@ export function ImportExportView(props: ImportExportViewProps) {
                 paddingVertical: 6,
                 borderRadius: 7,
                 backgroundColor:
-                  format() === fmt ? palette().accentSoft : palette().surfaceMuted,
+                  format() === fmt ? palette().surfaceActive : palette().surface,
+                borderWidth: 1,
+                borderColor:
+                  format() === fmt ? palette().borderStrong : palette().border,
               }}
             >
               <Text
                 style={{
                   fontSize: 11,
                   fontWeight: "600",
-                  color: format() === fmt ? palette().accent : palette().textSecondary,
+                  color: format() === fmt ? palette().textPrimary : palette().textMuted,
                 }}
               >
                 {fmt.toUpperCase()}
@@ -279,8 +289,8 @@ export function ImportExportView(props: ImportExportViewProps) {
             style={{
               paddingHorizontal: 12,
               paddingVertical: 6,
-              borderRadius: 8,
-              backgroundColor: palette().emerald,
+              borderRadius: 7,
+              backgroundColor: palette().accent,
             }}
           >
             <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>

@@ -38,10 +38,10 @@ fn shade(uv: vec2f) -> vec4f {
   let ring = exp(-pow((dist - radius) * 9.5, 2.0));
   let core = exp(-dist * 4.2) * (1.0 - p);
   let fade = sin(p * 3.14159265) * (1.0 - p * 0.35);
-  let alpha = clamp((ring * 0.42 + core * 0.28) * fade * uniforms.strength, 0.0, 0.45);
-  let emerald = vec3f(0.18, 0.84, 0.60);
-  let gold = vec3f(0.98, 0.75, 0.22);
-  let color = mix(emerald, gold, uniforms.is_gold);
+  let alpha = clamp((ring * 0.34 + core * 0.22) * fade * uniforms.strength, 0.0, 0.36);
+  let coral = vec3f(1.0, 0.39, 0.39);
+  let gold = vec3f(0.96, 0.65, 0.14);
+  let color = mix(coral, gold, uniforms.is_gold);
   return vec4f(color, alpha);
 }
 `;
@@ -57,7 +57,7 @@ const PARTICLE_SEEDS: ParticleSeed[] = Array.from({ length: 18 }, (_, idx) => {
   const angle = (Math.PI * 2 * idx) / 18 + (idx % 3) * 0.08;
   const speed = 46 + (idx % 5) * 18;
   const size = 2.2 + (idx % 3) * 1.1;
-  const palette = ["#34d399", "#fbbf24", "#60a5fa", "#a7f3d0", "#fde68a"];
+  const palette = ["#ff6363", "#f5a623", "#f5f5f7", "#32d583", "#fda4af"];
   return { angle, speed, size, hue: palette[idx % palette.length] };
 });
 
@@ -126,7 +126,6 @@ export function FeedbackCanvas(props: FeedbackCanvasProps) {
         left: 0,
         pointerEvents: "none",
         overflow: "hidden",
-        borderRadius: 14,
       }}
     >
       {shadersAvailable() ? (
@@ -170,7 +169,7 @@ export function FeedbackCanvas(props: FeedbackCanvasProps) {
             });
             cx.clearRect(0, 0, size.width, size.height);
             cx.globalAlpha = alpha;
-            cx.strokeStyle = isGold() > 0.5 ? "#fbbf24" : "#34d399";
+            cx.strokeStyle = isGold() > 0.5 ? "#f5a623" : "#ff6363";
             cx.lineWidth = 6;
             cx.beginPath();
             cx.arc(centerX, centerY, r, 0, Math.PI * 2);

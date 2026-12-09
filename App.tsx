@@ -5,6 +5,7 @@ import {
   keymap,
   mount,
   Notifications,
+  platform,
   signal,
   Text,
   View,
@@ -52,23 +53,38 @@ function safeBindKey(
 function ShortcutPill(props: { keys: string; label: string }) {
   const palette = () => getPalette();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Text style={{ fontSize: 11, fontWeight: "500", color: palette().textSecondary }}>
+        {props.label}
+      </Text>
       <View
         style={{
-          paddingHorizontal: 5,
+          paddingHorizontal: 6,
           paddingVertical: 2,
-          borderRadius: 4,
+          borderRadius: 5,
           backgroundColor: palette().kbdBg,
           borderWidth: 1,
           borderColor: palette().kbdBorder,
         }}
       >
-        <Text style={{ fontSize: 10, fontWeight: "600", color: palette().textSecondary }}>
+        <Text style={{ fontSize: 10, fontWeight: "600", color: palette().textPrimary }}>
           {props.keys}
         </Text>
       </View>
-      <Text style={{ fontSize: 10, color: palette().textMuted }}>{props.label}</Text>
     </View>
+  );
+}
+
+function HairlineDivider() {
+  const palette = () => getPalette();
+  return (
+    <View
+      style={{
+        width: 1,
+        height: 12,
+        backgroundColor: palette().border,
+      }}
+    />
   );
 }
 
@@ -213,27 +229,30 @@ function MainContent(props: MainContentProps) {
     { id: "settings", label: "设置" },
   ];
 
+  const isWindows = platform.os === "windows";
+
   return (
     <View
       testID="voca-root"
       style={{
         flex: 1,
         backgroundColor: palette().windowBg,
-        borderRadius: 14,
+        borderRadius: isWindows ? 0 : 12,
         borderWidth: 1,
         borderColor: palette().borderStrong,
         overflow: "hidden",
       }}
     >
-      {/* Raycast-inspired draggable top header */}
+      {/* Raycast-style draggable top command header */}
       <View
         desktop={{ windowDrag: true }}
         style={{
-          height: 44,
-          paddingHorizontal: 14,
+          height: 46,
+          paddingHorizontal: 16,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          backgroundColor: palette().headerBg,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
@@ -243,13 +262,15 @@ function MainContent(props: MainContentProps) {
             style={{
               width: 10,
               height: 10,
-              borderRadius: 5,
-              backgroundColor: palette().emerald,
+              borderRadius: 2.5,
+              backgroundColor: palette().accent,
+              transform: [{ rotate: "45deg" }],
             }}
           />
           <Text style={{ fontSize: 13, fontWeight: "700", color: palette().textPrimary }}>
             Voca
           </Text>
+          <Text style={{ fontSize: 12, color: palette().textMuted }}>/</Text>
           <Button
             testID="deck-switcher-trigger"
             onPress={() => props.store.openPalette()}
@@ -258,39 +279,57 @@ function MainContent(props: MainContentProps) {
               paddingVertical: 3,
               borderRadius: 6,
               backgroundColor: palette().surfaceMuted,
+              borderWidth: 1,
+              borderColor: palette().border,
             }}
           >
-            <Text testID="active-deck-name" style={{ fontSize: 11, color: palette().textSecondary }}>
+            <Text testID="active-deck-name" style={{ fontSize: 11, fontWeight: "500", color: palette().textSecondary }}>
               {props.store.activeDeckName()}
             </Text>
           </Button>
         </View>
 
-        {/* View navigation tabs */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        {/* Raycast neutral frosted segmented nav */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            padding: 2,
+            borderRadius: 8,
+            backgroundColor: palette().isDark ? "#00000038" : "#09090b08",
+            borderWidth: 1,
+            borderColor: palette().border,
+          }}
+        >
           {navItems.map((tab) => (
             <Button
               testID={`nav-${tab.id}`}
               selected={props.store.activeView() === tab.id}
               onPress={() => props.store.openView(tab.id)}
               style={{
-                paddingHorizontal: 9,
+                paddingHorizontal: 10,
                 paddingVertical: 4,
                 borderRadius: 6,
                 backgroundColor:
                   props.store.activeView() === tab.id
-                    ? palette().accentSoft
+                    ? palette().surfaceActive
+                    : "transparent",
+                borderWidth: 1,
+                borderColor:
+                  props.store.activeView() === tab.id
+                    ? palette().border
                     : "transparent",
               }}
             >
               <Text
                 style={{
                   fontSize: 11,
-                  fontWeight: props.store.activeView() === tab.id ? "700" : "500",
+                  fontWeight: props.store.activeView() === tab.id ? "600" : "500",
                   color:
                     props.store.activeView() === tab.id
-                      ? palette().accent
-                      : palette().textSecondary,
+                      ? palette().textPrimary
+                      : palette().textMuted,
                 }}
               >
                 {tab.label}
@@ -312,12 +351,16 @@ function MainContent(props: MainContentProps) {
               backgroundColor: props.store.settings().pinned
                 ? palette().amberSoft
                 : palette().surfaceMuted,
+              borderWidth: 1,
+              borderColor: props.store.settings().pinned
+                ? palette().amber
+                : palette().border,
             }}
           >
             <Text
               style={{
                 fontSize: 11,
-                fontWeight: "600",
+                fontWeight: "500",
                 color: props.store.settings().pinned ? palette().amber : palette().textSecondary,
               }}
             >
@@ -338,25 +381,25 @@ function MainContent(props: MainContentProps) {
               borderColor: palette().kbdBorder,
             }}
           >
-            <Text style={{ fontSize: 10, fontWeight: "600", color: palette().textSecondary }}>
+            <Text style={{ fontSize: 10, fontWeight: "600", color: palette().textPrimary }}>
               {safeKeyLabel("mod+k", "⌘K")}
             </Text>
           </Button>
         </View>
       </View>
 
-      {/* Hairline daily goal progress bar */}
+      {/* Ultra-thin daily goal hairline */}
       <Progress
         value={progressPct()}
         accessibilityLabel="今日学习进度"
         trackStyle={{
-          height: 2,
+          height: 1.5,
           width: "100%",
           backgroundColor: palette().border,
         }}
         indicatorStyle={{
-          height: 2,
-          backgroundColor: progressPct() >= 100 ? palette().amber : palette().emerald,
+          height: 1.5,
+          backgroundColor: progressPct() >= 100 ? palette().emerald : palette().accent,
         }}
       />
 
@@ -417,12 +460,12 @@ function MainContent(props: MainContentProps) {
         </View>
       ) : null}
 
-      {/* Raycast-style Footer */}
+      {/* Raycast-style Action Bar Footer */}
       <View
         testID="voca-footer"
         style={{
           height: 36,
-          paddingHorizontal: 14,
+          paddingHorizontal: 16,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
@@ -432,18 +475,35 @@ function MainContent(props: MainContentProps) {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Text testID="today-progress-text" style={{ fontSize: 11, fontWeight: "600", color: palette().textSecondary }}>
-            今日 {props.store.session().todayCompleted} / {props.store.session().dailyGoal}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: progressPct() >= 100 ? palette().emerald : palette().accent,
+              }}
+            />
+            <Text testID="today-progress-text" style={{ fontSize: 11, fontWeight: "600", color: palette().textSecondary }}>
+              今日 {props.store.session().todayCompleted} / {props.store.session().dailyGoal}
+            </Text>
+          </View>
+          <HairlineDivider />
+          <Text style={{ fontSize: 11, color: palette().textMuted }}>
+            待复习 {props.store.session().dueCount}
           </Text>
           {props.store.session().combo > 0 ? (
             <View
               testID="combo-badge"
               style={{
-                paddingHorizontal: 6,
+                paddingHorizontal: 7,
                 paddingVertical: 2,
                 borderRadius: 999,
                 backgroundColor:
                   props.store.session().combo >= 5 ? palette().amberSoft : palette().emeraldSoft,
+                borderWidth: 1,
+                borderColor:
+                  props.store.session().combo >= 5 ? palette().amber : palette().emerald,
               }}
             >
               <Text
@@ -458,21 +518,21 @@ function MainContent(props: MainContentProps) {
               </Text>
             </View>
           ) : null}
-          <Text style={{ fontSize: 11, color: palette().textMuted }}>
-            待复习 {props.store.session().dueCount}
-          </Text>
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {props.store.activeView() === "practice" ? (
             <>
               <ShortcutPill keys={safeKeyLabel("tab", "Tab")} label="发音" />
+              <HairlineDivider />
               <ShortcutPill keys={safeKeyLabel("alt+h", "⌥H")} label="提示" />
+              <HairlineDivider />
               <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label="动作" />
             </>
           ) : (
             <>
               <ShortcutPill keys={safeKeyLabel("escape", "Esc")} label="返回练习" />
+              <HairlineDivider />
               <ShortcutPill keys={safeKeyLabel("mod+k", "⌘K")} label="命令面板" />
             </>
           )}

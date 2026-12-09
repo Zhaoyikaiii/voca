@@ -77,8 +77,10 @@ export function StatsView(props: StatsViewProps) {
               style={{
                 paddingHorizontal: 10,
                 paddingVertical: 6,
-                borderRadius: 8,
+                borderRadius: 7,
                 backgroundColor: palette().surfaceMuted,
+                borderWidth: 1,
+                borderColor: palette().border,
               }}
             >
               <Text style={{ fontSize: 11, fontWeight: "600", color: palette().textSecondary }}>
@@ -215,8 +217,8 @@ export function StatsView(props: StatsViewProps) {
               type: "sequential",
               domain: [0, heatmapMax()],
               range: palette().isDark
-                ? ["#262a34", "#134e4a", "#0f766e", "#10b981", "#34d399"]
-                : ["#e2e8f0", "#a7f3d0", "#34d399", "#10b981", "#047857"],
+                ? ["#1c1c21", "#3b1d24", "#7a2732", "#c83e46", "#ff6363"]
+                : ["#e4e4e7", "#fecdd3", "#fda4af", "#fb7185", "#e5484d"],
             }}
             accessibilityLabel="学习热力图"
             onHoverChange={(e) => hoveredHeatIdx.set(e.index)}
@@ -262,7 +264,7 @@ export function StatsView(props: StatsViewProps) {
           <Text style={{ fontSize: 11, color: palette().textSecondary }}>
             {hoveredWpmPoint()
               ? `${hoveredWpmPoint()!.label} · ${hoveredWpmPoint()!.wpm} WPM · 准确率 ${hoveredWpmPoint()!.accuracy}%`
-              : "蓝线 WPM / 绿线 准确率%"}
+              : "红线 WPM / 绿线 准确率%"}
           </Text>
         </View>
         {data().wpmTrend.length >= 2 ? (
@@ -392,17 +394,17 @@ export function StatsView(props: StatsViewProps) {
               row.forEach((key, colIdx) => {
                 const x = startX + colIdx * (keyW + gap);
                 const stat = statsMap.get(key);
-                let fill = palette().isDark ? "#262a34" : "#e5e7eb";
+                let fill = palette().isDark ? "#1c1c21" : "#e4e4e7";
                 let textCol = palette().textSecondary;
                 if (stat && stat.totalCount > 0) {
                   if (stat.errorRate >= 15) {
-                    fill = "#ef4444cc";
+                    fill = "#ff5c5ccc";
                     textCol = "#ffffff";
                   } else if (stat.errorRate >= 5 || stat.avgLatencyMs >= 260) {
-                    fill = "#f59e0bcc";
+                    fill = "#f5a623cc";
                     textCol = "#ffffff";
                   } else {
-                    fill = "#10b981b8";
+                    fill = "#32d583a8";
                     textCol = "#ffffff";
                   }
                 }
