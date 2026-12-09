@@ -287,3 +287,16 @@ test("surfaces explicit error in Settings when global shortcut registration is o
   await app.waitFor("id:shortcut-error-banner");
   expect(app.texts().some((text) => text.includes("注册失败"))).toBe(true);
 });
+
+// 验证真实首次启动场景：Storage 未预置 voca.dbPath 时，Windows 平台也能正常初始化词库而不触发 reactive runtime panic
+test("boots cleanly on Windows without preset voca.dbPath in storage", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 680,
+    height: 460,
+    storage: {},
+  });
+  await app.waitFor("id:typing-input");
+  expect(app.texts().some((text) => text.includes("初始化词库失败"))).toBe(false);
+  expect(app.texts()).toContain("算法；计算规则");
+});

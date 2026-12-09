@@ -1,4 +1,4 @@
-import { batch, Clipboard, network, Notifications, signal } from "nsh";
+import { batch, Clipboard, network, Notifications, platform, signal, Storage } from "nsh";
 import {
   VocabEngine,
   VocabUtils,
@@ -33,7 +33,6 @@ import {
   type ToastNotice,
   type VocaSettings,
 } from "./types";
-import { Storage } from "nsh";
 
 export interface QueueEntry {
   card: WordCard;
@@ -308,6 +307,20 @@ export function createVocaStore() {
     }
   }
 
+  function resolveDbPath(storedDbPath: string | null): string | null {
+    const trimmed = storedDbPath?.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+    const dataDir = process.dataDir?.trim();
+    if (!dataDir) {
+      return null;
+    }
+    const sep = platform.os === "windows" ? "\\" : "/";
+    const base = dataDir.endsWith("/") || dataDir.endsWith("\\") ? dataDir.slice(0, -1) : dataDir;
+    return `${base}${sep}vocab.db`;
+  }
+
   async function bootstrap(): Promise<void> {
     try {
       const [loadedSettings, dbPath] = await Promise.all([
@@ -317,7 +330,7 @@ export function createVocaStore() {
       settings.set(loadedSettings);
       applyThemePreference(loadedSettings.theme);
 
-      engine = new VocabEngine(dbPath ?? null);
+      engine = new VocabEngine(resolveDbPath(dbPath));
       const restoredSession = engine.getSessionState();
       const restoredDecks = engine.listDecks();
       const restoredStats = engine.getStatsDashboard();

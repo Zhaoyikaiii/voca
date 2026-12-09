@@ -76,12 +76,13 @@ pub struct VocabEngine {
 
 #[class]
 impl VocabEngine {
-    /// Opens the SQLite vocabulary store at `db_path`, or the app data directory (falling back to in-memory).
+    /// Opens the SQLite vocabulary store at `db_path`, falling back to in-memory when omitted.
     pub fn new(db_path: Option<String>) -> Result<Self, String> {
         let resolved: Option<PathBuf> = match db_path {
-            Some(raw) if !raw.trim().is_empty() && raw.trim() != ":memory:" => Some(PathBuf::from(raw.trim())),
-            Some(_) => None,
-            None => data_dir().map(|dir| dir.join("vocab.db")),
+            Some(raw) if !raw.trim().is_empty() && raw.trim() != ":memory:" => {
+                Some(PathBuf::from(raw.trim()))
+            }
+            _ => None,
         };
         let store = VocabDb::open(resolved.as_deref())?;
         Ok(Self {
