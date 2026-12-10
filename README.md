@@ -1,11 +1,19 @@
 # Voca
 
-A Raycast-inspired native desktop typing vocabulary trainer built with [Native Shell (NSH)](https://nsh.dev/docs/), pairing a reactive TSX interface with a Rust (`ext/voca-native`) SQLite + FSRS-5 engine.
+Practice English vocabulary by typing the word that fits a clue. Bring an Anki deck or start with the built-in CET-4 deck. Voca uses spaced repetition (FSRS) to decide when each word comes back for review.
 
-## Screenshots
+**Download Voca 1.0.0** · [macOS (Apple Silicon) ZIP](https://github.com/Zhaoyikaiii/voca/releases/download/v1.0.0/Voca-1.0.0-macos-arm64.zip) · [Windows (x64) ZIP](https://github.com/Zhaoyikaiii/voca/releases/download/v1.0.0/Voca-1.0.0-windows-x64.zip) · [Latest release](https://github.com/Zhaoyikaiii/voca/releases/latest)
 
-### Practice Stage
-![Voca Practice Stage](assets/screenshots/practice.png)
+On macOS, unzip the download and drag `Voca.app` to Applications. On Windows, extract the whole folder and open `Voca.exe` with the `nsh` folder beside it. The interface starts in Chinese. To switch to English, open Settings (设置) and press `I`.
+
+## Try a practice round
+
+![Screenshot walkthrough of deck selection, typing a word from its meaning, and reviewing study statistics](assets/screenshots/practice-tour.gif)
+
+Pick a deck, open Practice, and press `Tab` to hear the word again. In Stats, press `W` to practice the letter pairs that slow you down. [Decks](assets/screenshots/decks.png) · [Practice](assets/screenshots/practice.png) · [Stats](assets/screenshots/stats.png)
+
+<details>
+<summary>Command palette, deck management and preferences</summary>
 
 | Command Palette (`⌘K` / `Ctrl+K`) | Study Analytics & Heatmap |
 | :---: | :---: |
@@ -15,7 +23,11 @@ A Raycast-inspired native desktop typing vocabulary trainer built with [Native S
 | :---: | :---: |
 | ![Voca Decks Management](assets/screenshots/decks.png) | ![Voca Preferences](assets/screenshots/settings.png) |
 
+</details>
+
 ## Architecture
+
+Built with [Native Shell (NSH)](https://nsh.dev/docs/), a TSX interface, and a Rust core backed by SQLite.
 
 - **Native UI Layer (`App.tsx`, `src/`)**: Lightweight frameless HUD popup (`680×460`, min `600×420`), system tray presence, global summon hotkey, full keyboard-first navigation with persistent platform-native keycap hints (`⌘/⌥/⇧/↵/⌫` on macOS; `Ctrl+/Alt+/Shift+/Enter/Bksp` on Windows & Linux), pre-decoded mechanical key audio, automatic word pronunciation on word appear (`autoPlayOnCard` enabled by default and configurable in Settings or Command Palette), and GPU-accelerated (WGSL with Canvas fallback) completion feedback.
 - **Rust Core Engine (`ext/voca-native/`)**: Local SQLite (WAL mode) storage with backward-compatible migrations, FSRS-5 spaced-repetition scheduling, 60 built-in bilingual vocabulary entries across 5 decks (`cet4`, `programming`, `cet6`, `ielts_toefl`, `gre`) defaulting fresh databases to **CET-4 (`cet4`)** first while preserving the active deck in existing databases, multi-format import/export (JSON, CSV, Markdown, Anki `.apkg`), offline audio caching, cloze masking, and keystroke latency/bigram weakness analytics.
