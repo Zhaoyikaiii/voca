@@ -13,7 +13,7 @@ const DEFAULT_AUDIO_NETWORK = {
   "https://api.github.com/repos/Zhaoyikaiii/voca/tags*": {
     status: 200,
     headers: { "content-type": "application/json" },
-    body: JSON.stringify([{ name: "v1.0.0" }]),
+    body: JSON.stringify([{ name: "v1.1.0" }]),
   },
 };
 

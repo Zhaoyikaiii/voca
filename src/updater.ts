@@ -4,7 +4,7 @@ export const UPDATE_REPO = "Zhaoyikaiii/voca";
 export const GITHUB_TAGS_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/tags?per_page=20`;
 export const GITHUB_TAGS_ATOM_URL = `https://github.com/${UPDATE_REPO}/tags.atom`;
 export const GITHUB_RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
-export const FALLBACK_APP_VERSION = "1.0.0";
+export const FALLBACK_APP_VERSION = "1.1.0";
 
 export type UpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
 
@@ -217,12 +217,7 @@ export async function checkLatestTagUpdate(options?: {
   const checkedAt = Date.now();
   const repo = options?.repo ?? UPDATE_REPO;
   const currentVersion = (options?.currentVersion ?? getCurrentAppVersion()).replace(/^[vV]/, "");
-  const currentParsed = parseSemver(currentVersion) ?? {
-    major: 1,
-    minor: 0,
-    patch: 0,
-    prerelease: [],
-  };
+  const currentParsed = parseSemver(currentVersion) ?? parseSemver(FALLBACK_APP_VERSION)!;
   const fallbackUrl = `https://github.com/${repo}/releases`;
 
   const fetched = await fetchGitHubTagEntries(repo);

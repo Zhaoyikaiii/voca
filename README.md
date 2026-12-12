@@ -2,7 +2,7 @@
 
 Practice English vocabulary by typing the word that fits a clue. Bring an Anki deck or start with the built-in CET-4 deck. Voca uses spaced repetition (FSRS) to decide when each word comes back for review.
 
-**Download Voca 1.0.0** · [macOS (Apple Silicon) ZIP](https://github.com/Zhaoyikaiii/voca/releases/download/v1.0.0/Voca-1.0.0-macos-arm64.zip) · [Windows (x64) ZIP](https://github.com/Zhaoyikaiii/voca/releases/download/v1.0.0/Voca-1.0.0-windows-x64.zip) · [Latest release](https://github.com/Zhaoyikaiii/voca/releases/latest)
+**Download Voca 1.1.0** · [macOS (Apple Silicon) ZIP](https://github.com/Zhaoyikaiii/voca/releases/download/v1.1.0/Voca-1.1.0-macos-arm64.zip) · [Windows (x64) ZIP](https://github.com/Zhaoyikaiii/voca/releases/download/v1.1.0/Voca-1.1.0-windows-x64.zip) · [Latest release](https://github.com/Zhaoyikaiii/voca/releases/latest)
 
 On macOS, unzip the download and drag `Voca.app` to Applications. On Windows, extract the whole folder and open `Voca.exe` with the `nsh` folder beside it. The interface starts in Chinese. To switch to English, open Settings (设置) and press `I`.
 
