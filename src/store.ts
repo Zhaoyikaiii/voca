@@ -181,6 +181,7 @@ export function createVocaStore() {
   let wordStartedAt = 0;
   let lastKeyAt = 0;
   let lastRawInput = "";
+  let compositionEdit: { raw: string; prefix: string } | null = null;
   let inputSyncTimer: ReturnType<typeof setTimeout> | null = null;
   let toastSeq = 0;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -247,8 +248,8 @@ export function createVocaStore() {
     }, 3200);
   }
 
-  function scheduleInputReset(rawJustSeen: string): void {
-    lastRawInput = rawJustSeen;
+  function scheduleInputReset(rawJustSeen: string, baseline = rawJustSeen): void {
+    lastRawInput = baseline;
     inputValue.set(rawJustSeen);
     if (inputSyncTimer) {
       clearTimeout(inputSyncTimer);
@@ -267,6 +268,7 @@ export function createVocaStore() {
       inputSyncTimer = null;
     }
     lastRawInput = "";
+    compositionEdit = null;
     batch(() => {
       typed.set("");
       inputValue.set("");
@@ -696,10 +698,15 @@ export function createVocaStore() {
   }
 
   function handleCompositionChange(isComposing: boolean, text: string): void {
+    if (isComposing && !composing()) {
+      compositionEdit = null;
+    }
     composing.set(isComposing);
     composingText.set(text);
     if (isComposing) {
       triggerImeWarning();
+    } else if (compositionEdit) {
+      scheduleInputReset(compositionEdit.raw, compositionEdit.prefix);
     } else {
       lastRawInput = typed();
       inputValue.set(typed());
@@ -723,8 +730,18 @@ export function createVocaStore() {
       return;
     }
     if (composing()) {
+      // AppKit reports the committed candidate before composition ends.
+      compositionEdit = CJK_OR_FULLWIDTH_RE.test(nextRaw) ? { raw: nextRaw, prefix: typed() } : null;
       triggerImeWarning();
       return;
+    }
+    if (compositionEdit) {
+      // Queued keystrokes can still contain the candidate after the field was reset.
+      if (nextRaw.startsWith(compositionEdit.raw)) {
+        nextRaw = compositionEdit.prefix + nextRaw.slice(compositionEdit.raw.length);
+      } else {
+        compositionEdit = null;
+      }
     }
     const entry = currentEntry();
     if (!entry) {

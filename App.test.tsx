@@ -124,21 +124,42 @@ test("persists progress, cursor, and pin setting across full restart", async () 
   expect(second.app.texts()).toContain("已钉住");
 });
 
-test("guards against Chinese IME composition without corrupting typed characters", async () => {
-  const { app } = await openVoca({ dbPath: tempDbPath("ime") });
+for (const scenario of ["cancel", "confirm", "confirm then type rapidly"] as const) {
+  test(`Chinese IME: ${scenario} preserves the prefix and accepts the next English key`, async () => {
+    const { app } = await openVoca({ dbPath: ":memory:" });
+    const input = "id:typing-input";
+    const letters = () => app.texts().filter(text => /^[a-z]$/.test(text));
 
-  await app.type("id:typing-input", "ac");
-  expect(app.value("id:typing-input")).toBe("ac");
+    await app.type(input, "ac");
+    await app.compose(input, "shixian");
+    await app.waitFor("id:ime-warning-capsule");
+    expect(letters()).toEqual(["a", "c"]);
 
-  await app.compose("id:typing-input", "shixian");
-  await app.waitFor("id:ime-warning-capsule");
-  expect(app.value("id:typing-input")).toBe("ac");
+    if (scenario === "cancel") {
+      await app.compose(input, "");
+    } else {
+      // AppKit commits the marked candidate when its field editor loses focus.
+      await app.compose(input, "实现");
+      await app.press("id:word-meaning");
+    }
 
-  await app.compose("id:typing-input", "");
-  await app.type("id:typing-input", "hieve");
-  await app.waitUntil(() => app.texts().includes("相信；认为"));
-  expect(app.texts()).toContain("今日 1 / 20");
-});
+    if (scenario === "confirm then type rapidly") {
+      await app.type(input, "hieve");
+    } else {
+      await app.type(input, "h");
+      expect(app.value(input)).toBe("ach");
+      await app.keyboard.press("mod+/");
+      expect(app.value(input)).toBe("ach");
+      expect(letters()).toEqual(["a", "c", "h", "i"]);
+      await app.type(input, "ieve");
+    }
+    await app.waitUntil(() => app.texts().includes("相信；认为"));
+    expect(app.texts()).toContain("今日 1 / 20");
+    await app.press("id:nav-stats");
+    await app.waitFor("id:stats-view");
+    expect(app.texts().some(text => text.includes("WPM · 100%"))).toBe(true);
+  });
+}
 
 test("handles wrong key lock, plays error sound, and supports FSRS rating override", async () => {
   const { app } = await openVoca({ dbPath: tempDbPath("error") });
